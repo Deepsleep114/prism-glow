@@ -1,0 +1,52 @@
+{
+  "name": "prism-glow",
+  "version": "0.1.0",
+  "description": "Glass presets, interactive wallpapers and per-model token usage for Codex Desktop on Windows.",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "author": "Deepsleep114",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "codex-prism": "./bin/codex-prism.mjs"
+  },
+  "scripts": {
+    "install:codex": "node bin/codex-prism.mjs install",
+    "icon:pack": "node src/tools/pack-icon.mjs",
+    "drive:pack": "node src/tools/pack-drive.mjs",
+    "uninstall:codex": "node bin/codex-prism.mjs uninstall",
+    "launch": "node bin/codex-prism.mjs launch",
+    "daemon": "node bin/codex-prism.mjs daemon",
+    "stop": "node bin/codex-prism.mjs stop",
+    "status": "node bin/codex-prism.mjs status",
+    "doctor": "node bin/codex-prism.mjs doctor",
+    "probe": "node bin/codex-prism.mjs probe",
+    "test": "node --test test/*.test.mjs",
+    "test:renderer": "node --test test/renderer.browser.mjs",
+    "test:gates": "node src/tools/privacy-gate.mjs"
+  },
+  "keywords": [
+    "codex",
+    "openai-codex",
+    "theme",
+    "optical-ui",
+    "wallpaper",
+    "obsidian-prism",
+    "cdp",
+    "gpl-3.0"
+  ],
+  "private": true,
+  "contributors": [
+    "XiGuaOhh (Codex Prism)",
+    "RMvdesi (Obsidian Prism)"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Deepsleep114/prism-glow.git"
+  },
+  "homepage": "https://github.com/Deepsleep114/prism-glow#readme",
+  "bugs": {
+    "url": "https://github.com/Deepsleep114/prism-glow/issues"
+  }
+}
