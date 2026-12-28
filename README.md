@@ -1,6 +1,6 @@
 # Prism Glow
 
-给 Windows 版 Codex 桌面端换一张会响应鼠标的壁纸，也能看看各个模型用了多少 Token。
+给 Windows 版 Codex 桌面端加入响应鼠标的壁纸类别，现在可以观看各个模型Token用量。优化了桌面性能，增加了壁纸分辨率，终于支持高精度壁纸以及特效了。
 
 **[下载 Windows 版 v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)**　·　[使用指南](README.zh-CN.md)　·　[更新记录](CHANGELOG.md)　·　[GPL-3.0-only](LICENSE)
 
