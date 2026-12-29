@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-29. */
 /**
  * Codex Prism — Open-Source Privacy, Security & GPL-3.0 Attribution Gate
  * Run via `npm run test:gates` before committing or publishing to GitHub.
@@ -56,11 +56,15 @@ export function runPrivacyAndLicenseGate({ rootDir = REPO_ROOT } = {}) {
     if (readSpectrumAsset(asset, rootDir)) approved.add(asset.file);
     else errors.push('Missing or modified wallpaper asset: ' + asset.file);
   }
-  const previewFile='docs/preview.png';
-  const preview=path.join(rootDir,previewFile);
-  if (fs.existsSync(preview) && createHash('sha256').update(fs.readFileSync(preview)).digest('hex')==='e7e377269a8b1473ea0bf74a095f1074c75b53966617c27da97eaeb9430da117') {
-    approved.add(previewFile);
-  } else errors.push('Unexpected or missing demo screenshot');
+  for (const [previewFile, expected] of [
+    ['docs/preview.png', 'e7e377269a8b1473ea0bf74a095f1074c75b53966617c27da97eaeb9430da117'],
+    ['docs/preview-en.png', 'dc42d61078b6f976a9cf5157c85c4a0e5f9b09dc47cbbca88189e51835b4e700']
+  ]) {
+    const preview = path.join(rootDir, previewFile);
+    if (fs.existsSync(preview) && createHash('sha256').update(fs.readFileSync(preview)).digest('hex') === expected) {
+      approved.add(previewFile);
+    } else errors.push('Unexpected or missing demo screenshot: ' + previewFile);
+  }
   const allFiles = walkFiles(rootDir);
   for (const full of allFiles) {
     const rel = path.relative(rootDir, full).replace(/\\/g, '/');
