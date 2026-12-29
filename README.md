@@ -1,62 +1,123 @@
 # Prism Glow
 
-给 Windows 版 Codex 桌面端加入响应鼠标的壁纸类别，现在可以观看各个模型Token用量。优化了桌面性能，增加了壁纸分辨率，终于支持高精度壁纸以及特效了。
+**English** · [简体中文](README.zh-CN.md#prism-glow)
 
-> **[Wallpaper Engine 原生联动与性能优化](#wallpaper-engine)**
+Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Set a live scene behind your chats, add a soft light that follows your pointer, and see token usage by model.
+
+**[Download for Windows](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)** · [v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [Install](#install) · [Usage](#token-usage)
+
+> **[Wallpaper Engine integration](#wallpaper-engine)**
 >
-> 在 Codex 里直接挑选已下载的创意工坊壁纸。视频可直接播放原片，原生场景最高可选 **4K**，还能在「纯实时」和「省电循环」之间切换。
+> Play Workshop videos directly or run native scenes at up to **4K**. On battery power, switch to **Eco loop** to replay a short clip instead of rendering every frame live.
 
-**[下载 Windows 版 v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)**　·　[使用指南](README.zh-CN.md)　·　[更新记录](CHANGELOG.md)　·　[GPL-3.0-only](LICENSE)
+![The Aurora wallpaper and the English Usage panel showing a seven-day chart and token shares for three sample models](docs/preview-en.png)
 
-![深色外观、极光壁纸和按模型展示的示例数据](docs/preview.png)
+*Standalone preview with sample model names and token counts.*
 
-*图为独立预览页。模型名称和数值都是演示样例。*
+## Install
 
-## 开始使用
+Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.
 
-1. 安装 [Node.js 22 或更高版本](https://nodejs.org/)。需要 Windows 版 Codex 桌面应用，只有命令行工具无法使用。
-2. 从 [Releases](https://github.com/Deepsleep114/prism-glow/releases/latest) 下载 `Prism-Glow-v0.1.0-Windows.zip`。完整解压到一个长期保留的文件夹。
-3. 双击 **Install.cmd**，核对提示后输入 **Y** 并回车。无需安装 npm 依赖。
-4. 保存工作，从系统托盘完全退出 Codex。在开始菜单打开 **Codex (Prism)**，按 **Alt + Shift + P** 打开面板。
+1. Download [Prism-Glow-v0.1.0-Windows.zip](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip). Extract the entire ZIP into a folder you plan to keep.
+2. Double-click **Install.cmd**, review the prompt, type **Y** and press Enter. The installer creates a Start menu shortcut and a sign-in task for your Windows account. No npm dependencies are required.
+3. Save your work and quit Codex completely from the system tray. Launch **Codex (Prism)** from the Start menu.
+4. Press **Alt + Shift + P** to open the panel. Pin it to adjust settings while you chat. To switch the panel to English, choose **System → Language → EN**.
 
-已有 Codex Prism 的用户请先保留旧版目录。两版共用用户设置、启动入口和登录启动任务，一次启用一个版本。安装脚本会在本机备份已有配置和启动脚本。
+**Already using Codex Prism?** Keep the old folder. Both versions share settings, a shortcut and a sign-in task. Enable only one version at a time. See [Backups and removal](#backups-and-removal).
+
+**Use a trusted PC.** The launcher opens a local debugging port that other programs on the same computer could use to control Codex. Turning off visual effects leaves this port open. Codex updates may affect compatibility.
+
+<details>
+<summary>Check your setup or fix a missing panel</summary>
+
+Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build and the bundled video assets without installing. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
+
+</details>
 
 ## Wallpaper Engine
 
-启动 Steam 版 64 位 Wallpaper Engine，等订阅的壁纸下载完成。在 Codex 主窗口按 **Alt + Shift + P**，打开「壁纸」，先选一张基础壁纸，再打开 **Wallpaper Engine** 图库。Prism Glow 会从多个 Steam 库中查找兼容的工坊项目。
+1. Start the 64-bit Steam version of Wallpaper Engine. Subscribe to a compatible Steam Workshop item and wait for it to finish downloading.
+2. In the main Codex window, press **Alt + Shift + P**. Open **Gallery** and select a built-in wallpaper such as **Aurora**.
+3. Open **Wallpaper Engine** in the gallery. Prism Glow looks for compatible items across your Steam libraries. Select an item to start it, or switch back to a regular wallpaper to stop it.
 
-| 想要的效果 | 怎么选 |
+| What you want | What to choose |
 | --- | --- |
-| 看原生场景的实时变化 | 选「纯实时」。场景分辨率可选原生、1080p、1440p 或 4K，渲染上限可选 24、30 或 60 FPS。窗口隐藏时暂停采集。 |
-| 用电池时减少持续渲染 | 选「省电循环」。最多缓存 24 秒画面，以最高 24 FPS 循环播放。缓存完成后停止实时采集。 |
-| 保留视频原画质 | 选择兼容的 MP4 或 WebM 工坊壁纸，直接播放原片。打开「光随鼠标」可叠加跟随指针移动的柔光。 |
+| A scene that keeps changing | **Live** renders native scenes as you work. Choose **Native**, **1080p**, **1440p** or **4K** under **Scene resolution**. Set **Frame limit** to **24**, **30** or **60 FPS**. Capture pauses when the window is hidden. |
+| Less rendering on battery | **Eco loop** records up to 24 seconds of animation at up to 24 FPS. Once the loop is ready, live capture stops and the clip repeats. |
+| The original video | Select a compatible **MP4** or **WebM** Workshop item to play the source file directly. You can still turn on **Pointer light**. |
 
-**4K 和 60 FPS 是可设置的上限。** 实际效果取决于壁纸源文件、显卡和引擎设置。Prism Glow 不会修改 Wallpaper Engine 的全局帧率。部分网页壁纸只支持预览或提取本地背景，详见[壁纸兼容性与特效说明](SOURCE-WALLPAPERS.md)。
+**4K (3840 × 2160) and 60 FPS are selectable limits.** Actual resolution and frame rate depend on the source, your GPU and Wallpaper Engine settings. Prism Glow leaves the engine’s global frame rate unchanged.
 
-## 三个入口
+<details>
+<summary>Web wallpapers and rain effects</summary>
 
-| 面板 | 试一试 |
-| --- | --- |
-| 外观 | 选「清透」「磨砂」或「流光」。保留正在使用的壁纸，再单独调整玻璃折射和环境光。 |
-| 壁纸 | 选内置风景、导入图片或视频，打开「光随鼠标」。装有 Wallpaper Engine 且有兼容项目时，主窗口会出现工坊图库。 |
-| 数据 | 点「读取本机用量」，切换今天、近 7 天、近 30 天。展开模型可看输入、缓存、输出、推理和响应次数。 |
+Some web projects support only a preview or a local background. For **Night City Rain**, switch between **WebGL rain** and **Video only**. On supported projects, **Original WE → Run once** lets Wallpaper Engine run the original web project outside the chat window. Confirm each run only for projects you trust. Scripts may access the network or play audio.
 
-数据中心只在点击时读取本机用量条目。结果保留在内存中，关闭面板后清除。计数取决于本机可用日志，包含归档和子任务。**它和账号账单、首页热力图各自独立。** 同一目录内的不同账号可能合计。安装包没有个人会话、壁纸订阅或第三方播放器。
+The ZIP includes the [Source Wallpapers extension](SOURCE-WALLPAPERS.md). Wallpaper Engine, Workshop content and third-party players are distributed separately.
 
-## 使用边界与卸载
+</details>
 
-这是非官方社区项目。启动器使用本机回环调试端口，其他本地程序可能通过该端口控制应用。请在可信电脑上使用。客户端升级可能影响兼容性。网页壁纸的原引擎模式需要每次明确确认，可能联网或播放音频。
+## Glass and pointer effects
 
-双击 **Uninstall.cmd** 移除当前 Prism 启动入口，保留本地设置与图库。完全退出后再从原始 Codex 快捷方式打开。切回旧版、使用说明和测试命令见 [中文指南](README.zh-CN.md)。
+Try **Gallery → Aurora** and turn on **Pointer light**. Move your pointer across the wallpaper. In **Look**, choose **Clear** to see more of the scene, **Frost** for easier reading, or **Glow** for moving highlights and refraction. Changing the finish keeps your wallpaper.
 
-## 来源与许可
+- If the light is missing, enable Windows animations, set **Look → Intensity** above zero, select **Smooth** or **Ultra** in **Motion**, and turn off **Lightweight Prism**.
+- Import up to 16 local items. Images can be PNG, JPEG, WebP, GIF or AVIF up to 25 MB each. Compatible MP4 and WebM videos can be up to 50 MB each. Built-in videos have a separate allowance.
 
-本版由 [Deepsleep114](https://github.com/Deepsleep114) 于 2026-12-28 基于 [XiGuaOhh / Codex Prism v0.4.7](https://github.com/XiGuaOhh/codex-prism/tree/v0.4.7) 修改。原作为 [RMvdesi / Obsidian Prism](https://github.com/RMvdesi/obsidian-prism)。与 OpenAI、上游作者和 Wallpaper Engine 没有官方隶属或代言关系。
+## Token usage
 
-[GPL-3.0-only](LICENSE) · [修改声明](NOTICE) · [第三方致谢](THIRD_PARTY_NOTICES.md) · [更新记录](CHANGELOG.md)
+Open **Usage → Read local usage**, then choose **Today**, **7 days** or **30 days**. Expand a model to see input, cached input, output, reasoning, cache hit rate and response count.
 
-## English
+Prism Glow reads local usage records only when you ask. It keeps the summary in memory and uploads nothing. **Clear snapshot** or close the panel to discard the results. The totals can include archived sessions, subagents and multiple accounts sharing the same folder. They can differ from your account bill and the home heatmap.
 
-**Wallpaper Engine support on Windows.** Browse compatible Workshop items across Steam libraries, play original videos directly, or use native scenes in Live or Eco loop mode. Live mode supports settings up to 4K and 60 FPS, subject to your hardware and engine settings. Eco loop caches up to 24 seconds of animation and stops live capture once the loop is ready.
+<details>
+<summary>How totals, percentages and the heatmap work</summary>
 
-An unofficial Windows edition of Codex Prism with three glass presets, pointer-responsive backgrounds, local Wallpaper Engine integration and an on-demand breakdown of local token usage by model. Extract the full archive, keep it in place and run **Install.cmd** with Node.js 22+. Quit the desktop app completely, then start **Codex (Prism)** and press **Alt + Shift + P**. Use **Uninstall.cmd** to remove the shared launcher. Read usage only on trusted profiles, as the local 30-day snapshot can include several accounts. This unofficial launcher enables loopback debugging, which other local processes may access.
+- The reader scans `sessions` and `archived_sessions` under `CODEX_HOME`, which defaults to `%USERPROFILE%\.codex`. It parses `token_usage_record` entries without decoding chat messages, reading account credentials or calling account APIs.
+- Each period includes today and follows the local calendar. Each response ID counts once across files. Cumulative thread totals are excluded. One conversation can have many responses.
+- **Total tokens** = input + output. Input already includes cached tokens. Output already includes reasoning tokens. **Model share** divides the model’s total by the local total for that period.
+- **Cache hit rate** divides all cached input tokens by all input tokens in the period. A dash means there was no input. Models with no name appear as **Unspecified**.
+- Older logs, deleted files, records without response IDs and work on other devices can leave gaps. The panel flags partial results if it encounters unreadable records or reaches a scan limit.
+- The optional home heatmap tracks usage separately. Enable it under **Usage** and choose the last 7 days, the last 30 days or a full year. Reading usage leaves heatmap history intact. Clearing the heatmap keeps your session files.
+
+</details>
+
+## Backups and removal
+
+Double-click **Uninstall.cmd** to remove the shared Prism launcher. Quit Codex completely and reopen it from the original **Codex** shortcut. Your settings and local gallery stay on disk.
+
+<details>
+<summary>Restore an earlier Codex Prism installation</summary>
+
+The install and uninstall scripts back up existing settings, Workshop preferences and launch scripts in `%USERPROFILE%\.codex-prism\glow-backups`. The backups exclude wallpapers and conversations.
+
+To restore settings, run `node bin/codex-prism.mjs stop` in the current installation folder, then restore the configuration files you need from the backup made before the change. Run `node bin/codex-prism.mjs install` in the **old installation folder** to switch back.
+
+</details>
+
+<details>
+<summary>Developer checks</summary>
+
+Run these commands in the project root on Windows.
+
+```powershell
+npm.cmd test
+npm.cmd run test:gates
+```
+
+For optional UI tests with Edge, run the following commands. Use synthetic data and keep local logs and settings out of commits.
+
+```powershell
+npm.cmd install --no-save --package-lock=false playwright-core
+npm.cmd run test:renderer
+```
+
+[Panel and lighting](src/runtime/glow.js) · [Local usage](src/daemon/local-usage.mjs) · [Wallpaper service](src/daemon/wallpaper-engine/service.mjs) · [Heatmap layout](src/runtime/composer-controls.js)
+
+</details>
+
+## Credits and license
+
+[Deepsleep114](https://github.com/Deepsleep114) released Prism Glow v0.1.0 on 2026-12-28 as an independent modification of [Codex Prism v0.4.7 by XiGuaOhh](https://github.com/XiGuaOhh/codex-prism/tree/v0.4.7), based on [Obsidian Prism by RMvdesi](https://github.com/RMvdesi/obsidian-prism). This community project has no official affiliation with or endorsement from OpenAI, Wallpaper Engine or the upstream authors. Keep the license, notices and in-app credits when redistributing.
+
+[GPL-3.0-only](LICENSE) · [Modification notice](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md#prism-glow)
