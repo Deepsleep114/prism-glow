@@ -3357,6 +3357,34 @@ test('smart Spectrum really switches decode cadence on one timeline and keeps no
   assert.deepEqual(await video.evaluate(v=>[v.src,v.playbackRate,window.seeks,v.currentTime>12]),[src,1,0,true]);
 });
 
+test('all four exported palettes match the colors applied in the browser', async t => {
+  const page = await fixture(t, { language: 'zh-CN', nativeExport: true });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async code => { window.copiedTheme = code; } },
+    });
+  });
+  await page.keyboard.press('Alt+Shift+p');
+  for (const [mode, skin] of [['dark', 'obsidian'], ['dark', 'warm'], ['light', 'crystal'], ['light', 'alabaster']]) {
+    await hostPatch(page, {
+      themeMode: mode, accent: 'follow', autoTint: false, nativeExport: true,
+      [mode === 'dark' ? 'darkPalette' : 'lightPreset']: skin,
+    });
+    await page.waitForFunction(skin => document.documentElement.dataset.codexPrismSkin === skin, skin);
+    await page.evaluate(() => { window.copiedTheme = null; });
+    await page.getByRole('button', { name: '复制原生主题', exact: true }).click();
+    const { code, colors } = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      const colors = ['bg', 'ink', 'tint'].map(name => style.getPropertyValue('--cp-' + name).trim());
+      return { code: window.copiedTheme, colors };
+    });
+    assert.match(code, /^codex-theme-v1:/);
+    const { theme, variant } = JSON.parse(code.slice('codex-theme-v1:'.length));
+    assert.equal(variant, mode);
+    assert.deepEqual([theme.surface, theme.ink, theme.accent], colors, skin);
+  }
+});
+
 test('native theme export is explicit, theme-only, supports light, auto tint and clipboard fallback',async t=>{
   const page=await fixture(t,{...workSettings,uiFont:'Inter',codeFont:'Cascadia Code'});
   page.setDefaultTimeout(3500);

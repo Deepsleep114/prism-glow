@@ -250,14 +250,28 @@ test('layout diagnostics include detached windows and tolerate a closing window'
   assert.deepEqual(result.windows[1].layout.issues,['sidebarBlur']);
   assert.doesNotMatch(JSON.stringify(result),/private|ws:\/\//);
 });
-test('native theme export uses all four actual surface, ink and accent colors',()=>{
-  const palettes=vm.runInNewContext(files['native-theme.js']+'\nnativePalettes');
-  const css=files['theme-styles.css'];
-  const labels={obsidian:'enabled="1"',warm:'skin="warm"',crystal:'theme="light"',alabaster:'skin="alabaster"'};
-  for(const [name,selector] of Object.entries(labels)){
-    const rules=css.split('[data-codex-prism-'+selector+'] {')[1].split('}')[0];
-    for(const [i,key] of ['bg','ink','tint'].entries()){
-      assert.equal(rules.match(new RegExp('--cp-'+key+':\\s*(#[a-f0-9]+)'))[1],palettes[name][i+1]);
+test('native theme export uses all four actual surface, ink and accent colors', () => {
+  const nativeTheme = vm.runInNewContext(files['native-theme.js'] + '\nnativeTheme');
+  const selectors = { obsidian: 'enabled=1', warm: 'skin=warm', crystal: 'theme=light', alabaster: 'skin=alabaster' };
+  const rules = new Map();
+  // Read only the flat palette declarations. The browser verifies the cascade.
+  const palette = /html\[\s*data-codex-prism-(enabled|skin|theme)\s*=\s*(["']?)(\w+)\2\s*\]\s*\{([^{}]*)\}/g;
+  for (const [, key, , value, body] of files['theme-styles.css'].matchAll(palette)) {
+    const colors = new Map();
+    for (const [, name, hex] of body.matchAll(/--cp-(bg|ink|tint)\s*:\s*(#[a-f0-9]{6})\s*(?=;|$)/gi)) {
+      colors.set(name, hex.toLowerCase());
+    }
+    rules.set(key + '=' + value, colors);
+  }
+  for (const [skin, selector] of Object.entries(selectors)) {
+    const colors = rules.get(selector);
+    assert.ok(colors, 'missing palette rule for ' + skin);
+    const encoded = nativeTheme({ skin, accent: 'follow' });
+    assert.ok(encoded.startsWith('codex-theme-v1:'));
+    const { theme } = JSON.parse(encoded.slice('codex-theme-v1:'.length));
+    for (const [field, name] of [['surface', 'bg'], ['ink', 'ink'], ['accent', 'tint']]) {
+      assert.ok(colors.has(name), skin + ' is missing --cp-' + name);
+      assert.equal(theme[field], colors.get(name), skin + ' ' + field);
     }
   }
 });

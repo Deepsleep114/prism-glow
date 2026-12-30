@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-23 by XiGuaOhh. */
 /* Codex Prism · GPL-3.0-only · 2026-12-14 */
 import test from 'node:test';
@@ -142,16 +143,26 @@ test('a local import still transfers in independently decodable slices',async t=
   assert.deepEqual(Buffer.concat(chunks.map(c=>Buffer.from(c,'base64'))),buffer);
 });
 
+test('only the optional image preview CSS fallback matches an exact host test ID', () => {
+  const { script } = compileRuntimeBundle();
+  const css = fs.readFileSync(new URL('../src/runtime/theme-styles.css', import.meta.url), 'utf8');
+  // The browser suite checks click handling and hidden ancestors. Here we guard
+  // against coupling any other rule or JavaScript path to an exact host test ID.
+  const rule = css.split('}').find(block => /\bdata-testid\s*=/.test(block));
+  assert.ok(rule, 'missing preview fallback');
+  const [selector, declarations] = rule.split('{');
+  assert.match(selector, /body:has\(\s*:is\(/);
+  assert.match(selector, /\[data-image-preview-toolbar\]/);
+  assert.match(selector, /\[\s*data-testid\s*=\s*(["']?)image-preview-dismiss-area\1\s*\]/);
+  assert.match(selector, /#codex-prism-dock-host\s*$/);
+  assert.match(declarations, /(?:^|;)\s*--cp-preview-trigger-display\s*:\s*none\s*(?:;|$)/);
+  assert.equal(script.match(/\bdata-testid\s*=/g)?.length, 1);
+  assert.ok(script.includes(JSON.stringify(css).slice(1, -1)));
+});
+
 test('compiled renderer exits without side effects for unsupported windows', () => {
   const {script,version}=compileRuntimeBundle();
   assert.equal(compileRuntimeBundle({accent:'amber',uiFont:'name $$ $&'}).version,version);
-  // The preview dismiss target is an optional CSS fallback only. Do not
-  // couple runtime logic or any other selector to an exact test ID.
-  const css=fs.readFileSync(new URL('../src/runtime/theme-styles.css',import.meta.url),'utf8');
-  const preview=css.match(/body:has\(:is\(\[data-image-preview-toolbar\][^{}]*#codex-prism-dock-host\s*\{\s*--cp-preview-trigger-display:none;\s*\}/)?.[0];
-  assert.ok(preview?.includes('[data-testid="image-preview-dismiss-area"]'));
-  assert.equal(script.split('data-testid=').length-1,1);
-  assert.ok(script.includes(JSON.stringify(preview).slice(1,-1)));
   for (const [kind,search,protocol] of [['extension','','app:'],['avatar','','app:'],['pet','','app:'],['electron','?initialRoute=/avatar-overlay','app:'],['electron','','https:']]) {
     const window={};window.top=window;
     vm.runInNewContext(script,{window,document:{documentElement:{dataset:{codexWindowType:kind}}},location:{protocol,host:'-',pathname:'/index.html',search},URLSearchParams});
