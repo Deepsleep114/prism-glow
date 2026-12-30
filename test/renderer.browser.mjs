@@ -93,7 +93,7 @@ test('Glow preserves upstream credits, drops payment codes and uses full local u
   await page.keyboard.press('Alt+Shift+p');
   await page.locator('[data-tab=system]').click();
   const text=await page.locator('.dock-main').innerText();
-  for(const credit of ['Prism Glow','XiGuaOhh','RMvdesi','GPL-3.0-only','obsidian-prism']) assert.ok(text.includes(credit));
+  for(const credit of ['Wallpaper Codex Engine','XiGuaOhh','RMvdesi','GPL-3.0-only','obsidian-prism']) assert.ok(text.includes(credit));
   assert.equal(await page.locator('.support-code,.update-card,.project-sponsor').count(),0);
   const project=page.getByRole('link',{name:'项目主页'});
   assert.equal(await project.getAttribute('rel'),'noopener noreferrer');

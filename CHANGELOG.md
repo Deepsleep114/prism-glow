@@ -1,4 +1,18 @@
-# Prism Glow
+# Wallpaper Codex Engine
+
+## v0.1.1 · 2026-12-30
+
+Prism Glow 现更名为 Wallpaper Codex Engine。仓库地址、配置目录和「Codex (Prism)」启动入口保持不变。
+
+- **设置和图库**　读取失败时保留原件。保存失败会提示并恢复已保存的值。导入途中改选其他壁纸，较早的图片只加入图库。遇到丢失的文件时保留当前背景。
+- **热力图**　切换时区后保留相邻日期的数据。多窗口切换、暂停和等待写入时保护已统计的增量。
+- **工坊壁纸**　取消后停止旧任务，重连后恢复接管，检测帧停滞。修复目录刷新、跨库壁纸、雨滴帧率、声音切换和偏好保存提示。
+- **本机用量**　支持字段换序和较长记录，检查日期与响应 ID。区分未标注与超出显示上限的模型，文件读取不全时给出提示。
+- **界面**　修复页面重建、失焦暂停、缩放下的高光位置、用量读取期间取消确认和桌宠进度保存。
+- **Windows**　避免重复后台实例和重复自启动。保护其他程序的同名快捷方式，报告卸载失败，修正中文路径处理。
+- **开发验证**　补充故障和多窗口回归用例，修复 Node.js 22.0.0 的测试初始化。
+
+This version keeps the existing launcher, settings and gallery. It protects settings and calendar history during failed saves and window handoffs, preserves the latest wallpaper choice, improves Workshop recovery and token counts, and fixes Windows setup and renderer regressions. The Node.js 22 minimum is unchanged.
 
 ## v0.1.0 · 2026-12-28
 

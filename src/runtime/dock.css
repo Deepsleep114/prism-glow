@@ -36,12 +36,24 @@ svg { flex:none; }
   grid-template-rows:46px; padding:6px 15px 5px 18px;
   background:linear-gradient(108deg,var(--accent-soft),transparent 54%); border-bottom:1px solid var(--hairline);
 }
-.dock-title { display:flex; align-items:center; gap:9px; letter-spacing:-.45px; font-weight:650; }
+.dock-head-top { container-type:inline-size; }
+.dock-title { font-size:15px; display:flex; align-items:center; gap:9px; letter-spacing:-.45px; font-weight:650; }
 .dock-title small {
   color:var(--ink-muted); font-size:12px; border-left:1px solid var(--hairline-strong);
   margin-left:2px; padding-left:10px; font-weight:450; letter-spacing:.02em;
 }
 .dock-head-actions { gap:10px; }
+@container (width < 422px) {
+  .dock-title small { display:none; }
+}
+@container (width < 340px) {
+  .dock-title { font-size:13px; gap:5px; }
+  .dock-head-actions { gap:4px; }
+}
+@container (width < 290px) {
+  .dock-title svg { display:none; }
+  .dock-title { white-space:normal; font-size:12px; }
+}
 .icon-button {
   display:grid; place-items:center; width:25px; height:25px; color:var(--ink-muted); border-radius:7px;
 }

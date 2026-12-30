@@ -1,10 +1,12 @@
-# Prism Glow
+# Wallpaper Codex Engine
 
-**English** · [简体中文](README.zh-CN.md#prism-glow)
+**English** · [简体中文](README.zh-CN.md#wallpaper-codex-engine)
 
 Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Set a live scene behind your chats, add a soft light that follows your pointer, and see token usage by model.
 
-**[Download for Windows](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)** · [v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [Install](#install) · [Usage](#token-usage)
+**[Download for Windows · main branch](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)** · [Previous release · Prism Glow v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [Install](#install) · [Usage](#token-usage)
+
+**v0.1.1**　Prism Glow is now Wallpaper Codex Engine. Your settings, wallpaper library and **Codex (Prism)** shortcut carry over. [See what changed](CHANGELOG.md)
 
 > **[Wallpaper Engine integration](#wallpaper-engine)**
 >
@@ -18,19 +20,19 @@ Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Se
 
 Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.
 
-1. Download [Prism-Glow-v0.1.0-Windows.zip](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip). Extract the entire ZIP into a folder you plan to keep.
+1. Download [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip). Extract the entire ZIP into a folder you plan to keep.
 2. Double-click **Install.cmd**, review the prompt, type **Y** and press Enter. The installer creates a Start menu shortcut and a sign-in task for your Windows account. No npm dependencies are required.
 3. Save your work and quit Codex completely from the system tray. Launch **Codex (Prism)** from the Start menu.
 4. Press **Alt + Shift + P** to open the panel. Pin it to adjust settings while you chat. To switch the panel to English, choose **System → Language → EN**.
 
-**Already using Codex Prism?** Keep the old folder. Both versions share settings, a shortcut and a sign-in task. Enable only one version at a time. See [Backups and removal](#backups-and-removal).
+**Already using Prism Glow or Codex Prism?** Keep the old folder. Both versions share settings, a shortcut and a sign-in task. Enable only one version at a time. See [Backups and removal](#backups-and-removal).
 
 **Use a trusted PC.** The launcher opens a local debugging port that other programs on the same computer could use to control Codex. Turning off visual effects leaves this port open. Codex updates may affect compatibility.
 
 <details>
 <summary>Check your setup or fix a missing panel</summary>
 
-Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build and the bundled video assets without installing. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
+Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build, bundled media and launcher state without installing. Setup stops if another program owns a shortcut with the same name. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
 
 </details>
 
@@ -38,7 +40,7 @@ Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the
 
 1. Start the 64-bit Steam version of Wallpaper Engine. Subscribe to a compatible Steam Workshop item and wait for it to finish downloading.
 2. In the main Codex window, press **Alt + Shift + P**. Open **Gallery** and select a built-in wallpaper such as **Aurora**.
-3. Open **Wallpaper Engine** in the gallery. Prism Glow looks for compatible items across your Steam libraries. Select an item to start it, or switch back to a regular wallpaper to stop it.
+3. Open **Wallpaper Engine** in the gallery. Wallpaper Codex Engine looks for compatible items across your Steam libraries. Select an item to start it, or switch back to a regular wallpaper to stop it.
 
 | What you want | What to choose |
 | --- | --- |
@@ -46,7 +48,7 @@ Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the
 | Less rendering on battery | **Eco loop** records up to 24 seconds of animation at up to 24 FPS. Once the loop is ready, live capture stops and the clip repeats. |
 | The original video | Select a compatible **MP4** or **WebM** Workshop item to play the source file directly. You can still turn on **Pointer light**. |
 
-**4K (3840 × 2160) and 60 FPS are selectable limits.** Actual resolution and frame rate depend on the source, your GPU and Wallpaper Engine settings. Prism Glow leaves the engine’s global frame rate unchanged.
+**4K (3840 × 2160) and 60 FPS are selectable limits.** Actual resolution and frame rate depend on the source, your GPU and Wallpaper Engine settings. Wallpaper Codex Engine leaves the engine’s global frame rate unchanged.
 
 <details>
 <summary>Web wallpapers and rain effects</summary>
@@ -68,7 +70,7 @@ Try **Gallery → Aurora** and turn on **Pointer light**. Move your pointer acro
 
 Open **Usage → Read local usage**, then choose **Today**, **7 days** or **30 days**. Expand a model to see input, cached input, output, reasoning, cache hit rate and response count.
 
-Prism Glow reads local usage records only when you ask. It keeps the summary in memory and uploads nothing. **Clear snapshot** or close the panel to discard the results. The totals can include archived sessions, subagents and multiple accounts sharing the same folder. They can differ from your account bill and the home heatmap.
+Wallpaper Codex Engine reads local usage records only when you ask. It keeps the summary in memory and uploads nothing. **Clear snapshot** or close the panel to discard the results. The totals can include archived sessions, subagents and multiple accounts sharing the same folder. They can differ from your account bill and the home heatmap.
 
 <details>
 <summary>How totals, percentages and the heatmap work</summary>
@@ -76,9 +78,9 @@ Prism Glow reads local usage records only when you ask. It keeps the summary in 
 - The reader scans `sessions` and `archived_sessions` under `CODEX_HOME`, which defaults to `%USERPROFILE%\.codex`. It parses `token_usage_record` entries without decoding chat messages, reading account credentials or calling account APIs.
 - Each period includes today and follows the local calendar. Each response ID counts once across files. Cumulative thread totals are excluded. One conversation can have many responses.
 - **Total tokens** = input + output. Input already includes cached tokens. Output already includes reasoning tokens. **Model share** divides the model’s total by the local total for that period.
-- **Cache hit rate** divides all cached input tokens by all input tokens in the period. A dash means there was no input. Models with no name appear as **Unspecified**.
-- Older logs, deleted files, records without response IDs and work on other devices can leave gaps. The panel flags partial results if it encounters unreadable records or reaches a scan limit.
-- The optional home heatmap tracks usage separately. Enable it under **Usage** and choose the last 7 days, the last 30 days or a full year. Reading usage leaves heatmap history intact. Clearing the heatmap keeps your session files.
+- **Cache hit rate** divides all cached input tokens by all input tokens in the period. A dash means there was no input. Models with no name appear as **Unspecified**. Each period shows up to 128 named models and groups any remaining names under **Other models**.
+- Older logs, deleted files, records without response IDs and work on other devices can leave gaps. The panel flags partial results if it encounters unreadable records, finds usage records larger than 64 KiB or reaches a scan limit.
+- The optional home heatmap stores daily totals separately. Windows share short-lived deduplication information in memory. Enable it under **Usage** and choose the last 7 days, the last 30 days or a full year. Reading usage leaves heatmap history intact. Clearing the heatmap keeps your session files.
 
 </details>
 
@@ -120,4 +122,4 @@ npm.cmd run test:renderer
 
 [Deepsleep114](https://github.com/Deepsleep114) released Prism Glow v0.1.0 on 2026-12-28 as an independent modification of [Codex Prism v0.4.7 by XiGuaOhh](https://github.com/XiGuaOhh/codex-prism/tree/v0.4.7), based on [Obsidian Prism by RMvdesi](https://github.com/RMvdesi/obsidian-prism). This community project has no official affiliation with or endorsement from OpenAI, Wallpaper Engine or the upstream authors. Keep the license, notices and in-app credits when redistributing.
 
-[GPL-3.0-only](LICENSE) · [Modification notice](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md#prism-glow)
+[GPL-3.0-only](LICENSE) · [Modification notice](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md#wallpaper-codex-engine)

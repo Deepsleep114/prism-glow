@@ -11,8 +11,8 @@ function mountPrismDock() {
   let importing = '', pendingFile = '', importTimer, updateTimer, iconTimer;
   let toastTimer, busyTimer, confirmNode, dragging, lastRender, lastWidth, positionId;
   const views = {appearance:appearanceView,wallpaper:wallpaperView,motion:motionView,mascot:mascotView,usage:()=>usage.view(),system:systemView};
-  const opener = button('trigger','Prism Dock',()=>setOpen(!open),mark());
-  opener.title='Prism Glow   ·   Alt + Shift + P';
+  const opener = button('trigger','Wallpaper Codex Engine',()=>setOpen(!open),mark());
+  opener.title='Wallpaper Codex Engine   ·   Alt + Shift + P';
   opener.setAttribute('aria-keyshortcuts','Alt+Shift+P');
   opener.setAttribute('aria-controls','prism-panel');
   const head = el('header','dock-head');
@@ -27,7 +27,7 @@ function mountPrismDock() {
   const panel = el('section','prism-dock',handle,head,rail,main,notice);
   panel.id='prism-panel';
   panel.setAttribute('role','dialog');
-  panel.setAttribute('aria-label','Prism Dock');
+  panel.setAttribute('aria-label','Wallpaper Codex Engine');
   panel.tabIndex=-1;
   panel.inert = true;
   host.dataset.dockOpen='0';
@@ -248,10 +248,10 @@ function mountPrismDock() {
     panel.dataset.activeTab=activeTab;
     const keep=text('固定面板','Pin dock');
     const pin=pressed(action('pin',keep,()=>patchConfig({keepOpen:!config.keepOpen})),config.keepOpen);
-    const on=text('启用 Prism Glow','Enable Prism Glow');
+    const on=text('启用 Wallpaper Codex Engine','Enable Wallpaper Codex Engine');
     const close=action('close',text('关闭','Close'),()=>setOpen(false));
     const name=tabs.find(t=>t[0]===activeTab)[1];
-    head.replaceChildren(el('div','dock-head-top',el('h2','dock-title',mark(),'Prism Glow',el('small','',name)),
+    head.replaceChildren(el('div','dock-head-top',el('h2','dock-title',mark(),'Wallpaper Codex Engine',el('small','',name)),
       el('div','dock-head-actions',pin,prismSwitch(on),close)));
     const top=el('div','rail-top-group'), bottom=el('div','rail-bottom-group');
     const visible=tabs.filter(t=>!config.hiddenTabs.includes(t[0]));
@@ -273,7 +273,7 @@ function mountPrismDock() {
     }
     rail.replaceChildren(top,bottom);
     const content=views[activeTab](ui);
-    if (!config.enabled && activeTab!=='system') content.unshift(button('upload',text('已暂停 · 点击恢复','Paused · Enable Prism'),()=>patchConfig({enabled:true})));
+    if (!config.enabled && activeTab!=='system') content.unshift(button('upload',text('已暂停 · 点击恢复','Paused · Enable effects'),()=>patchConfig({enabled:true})));
     const engine=scroll>0 && activeTab==='wallpaper' && main.querySelector('#prism-wallpaper-engine');
     main.replaceChildren(...content);
     main.scrollTop=scroll;

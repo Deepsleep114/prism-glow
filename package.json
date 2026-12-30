@@ -1,7 +1,8 @@
 {
   "name": "prism-glow",
-  "version": "0.1.0",
-  "description": "Glass presets, interactive wallpapers and per-model token usage for Codex Desktop on Windows.",
+  "displayName": "Wallpaper Codex Engine",
+  "version": "0.1.1",
+  "description": "Wallpaper Engine integration, glass effects and local usage by model for Codex Desktop on Windows.",
   "type": "module",
   "license": "GPL-3.0-only",
   "author": "Deepsleep114",

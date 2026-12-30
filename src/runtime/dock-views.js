@@ -561,7 +561,7 @@ function mascotView(ui) {
 function projectCard() {
   const link=el('a','chip project-star',icon('star',15),text('项目主页','Project'));
   Object.assign(link,{href:'https://github.com/Deepsleep114/prism-glow',target:'_blank',rel:'noopener noreferrer'});
-  return card(heading('Prism Glow · v'+UI_VERSION,link),
+  return card(heading('Wallpaper Codex Engine · v'+UI_VERSION,link),
     note(text('独立社区版。请通过完整安装包升级，保留原有设置。','Community edition. Update with a full download to preserve settings.')));
 }
 function shortcutCard(ui) {
@@ -612,7 +612,7 @@ function shortcutCard(ui) {
   return group;
 }
 function systemView(ui) {
-  const title=text('启用 Prism Glow','Enable Prism Glow');
+  const title=text('启用 Wallpaper Codex Engine','Enable Wallpaper Codex Engine');
   const lang=text('界面语言','Language');
   return [
     card(line(title,prismSwitch(title)),
@@ -625,7 +625,7 @@ function systemView(ui) {
     card(heading(text('快捷键','Keyboard'),icon('keyboard')),
       line(text('开关面板','Toggle dock'),el('kbd','','Alt + Shift + P')),
       line(text('切换页签','Switch tab'),el('kbd','','1 – 6')),line(text('收起面板','Close'),el('kbd','','Esc'))),
-    card(heading('Prism Glow',el('span','metric','GPL-3.0-only')),
+    card(heading('Wallpaper Codex Engine',el('span','metric','GPL-3.0-only')),
       note('Codex Prism · XiGuaOhh · v0.4.7'),
       el('code','source','github.com/XiGuaOhh/codex-prism'),
       note(text('非官方移植，原作来自 RMvdesi / Obsidian Prism。','Unofficial port of Obsidian Prism by RMvdesi.')),

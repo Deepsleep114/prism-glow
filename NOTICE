@@ -1,3 +1,10 @@
+Wallpaper Codex Engine 0.1.1 | Modification notice | 2026-12-30
+Modified by Deepsleep114 under GPL-3.0-only.
+Renamed Prism Glow to Wallpaper Codex Engine. Updated settings persistence,
+multi-window synchronization, local and Workshop media, history and usage
+accounting, Windows setup and recovery, UI lifecycle and regression tests.
+The repository URL, launcher entry and local data directory are unchanged.
+
 Prism Glow 0.1.0 | Modification notice | 2026-12-28
 Modified by Deepsleep114, Prism Glow, under GPL-3.0-only.
 https://github.com/Deepsleep114/prism-glow

@@ -1,10 +1,12 @@
-# Prism Glow
+# Wallpaper Codex Engine
 
-[English](README.md#prism-glow) · **简体中文**
+[English](README.md#wallpaper-codex-engine) · **简体中文**
 
 给 Windows 版 Codex 桌面端加入响应鼠标的壁纸类别，现在可以观看各个模型Token用量。优化了桌面性能，增加了壁纸分辨率，终于支持高精度壁纸以及特效了。
 
-**[下载 Windows 版](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)** · [v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [开始使用](#开始使用) · [分模型用量](#分模型用量)
+**[下载 Windows 版 · main 分支](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)** · [旧版 Prism Glow v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [开始使用](#开始使用) · [分模型用量](#分模型用量)
+
+**v0.1.1**　Prism Glow 现更名为 Wallpaper Codex Engine。新版沿用原设置、壁纸图库和 **Codex (Prism)** 入口。[查看修复记录](CHANGELOG.md)
 
 > **[Wallpaper Engine 原生联动与性能优化](#wallpaper-engine)**
 >
@@ -18,19 +20,19 @@
 
 需要 **Windows 版 Codex 桌面应用** 和 [Node.js 22 或更高版本](https://nodejs.org/)。只装命令行工具无法使用。即使没有安装 Wallpaper Engine，也能用内置壁纸、本地图片和视频，还能看用量统计。
 
-1. 下载 [Prism-Glow-v0.1.0-Windows.zip](https://github.com/Deepsleep114/prism-glow/releases/download/v0.1.0/Prism-Glow-v0.1.0-Windows.zip)，完整解压到一个长期保留的文件夹。
+1. 下载 [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)，完整解压到一个长期保留的文件夹。
 2. 双击 **Install.cmd**，核对提示后输入 **Y** 并回车。程序会为当前用户创建开始菜单快捷方式和登录启动任务。无需安装 npm 依赖。
 3. 保存工作，从系统托盘完全退出 Codex，再从开始菜单打开 **Codex (Prism)**。
 4. 按 **Alt + Shift + P** 打开面板。固定面板后可以边聊天边调整。要切换为中文，选择「系统 → 界面语言 → 中文」。
 
-**已经装过 Codex Prism？** 请先保留旧版目录。两版共用设置、启动入口和登录启动任务，一次启用一个版本。详见[备份与卸载](#备份与卸载)。
+**已经装过 Prism Glow 或 Codex Prism？** 请先保留旧版目录。两版共用设置、启动入口和登录启动任务，一次启用一个版本。详见[备份与卸载](#备份与卸载)。
 
 **请在可信电脑上使用。** 启动器会开启本机回环调试端口，其他本地程序可能通过该端口控制 Codex。仅关闭美化开关不会关闭调试端口。客户端升级可能影响兼容性。
 
 <details>
 <summary>检查安装环境或排查面板未显示的问题</summary>
 
-在解压目录打开 PowerShell，运行 `.\Install.cmd --check`。它只检查 Windows 客户端、Node.js、界面编译和内置视频资源。如果启动器提示普通版 Codex 已打开，请先保存工作，从托盘完全退出后再打开 **Codex (Prism)**。启动器不会强制结束会话。
+在解压目录打开 PowerShell，运行 `.\Install.cmd --check`。它会检查 Windows 客户端、Node.js、界面编译、内置资源和启动入口，不会安装。遇到其他程序的同名快捷方式时，安装会停止并保留原件。如果启动器提示普通版 Codex 已打开，请先保存工作，从托盘完全退出后再打开 **Codex (Prism)**。启动器不会强制结束会话。
 
 </details>
 
@@ -38,7 +40,7 @@
 
 1. 启动 Steam 版 64 位 Wallpaper Engine。在创意工坊订阅兼容的壁纸，等待下载完成。
 2. 在 Codex 主窗口按 **Alt + Shift + P**，打开「壁纸」，先选一张基础壁纸，比如「极光湾」。
-3. 打开 **Wallpaper Engine** 图库。Prism Glow 会从多个 Steam 库中查找兼容的工坊项目。选中项目即可使用，切回普通壁纸就能停止工坊播放。
+3. 打开 **Wallpaper Engine** 图库。Wallpaper Codex Engine 会从多个 Steam 库中查找兼容的工坊项目。选中项目即可使用，切回普通壁纸就能停止工坊播放。
 
 | 想要的效果 | 怎么选 |
 | --- | --- |
@@ -46,7 +48,7 @@
 | 用电池时减少持续渲染 | 选「**省电循环**」。最多缓存 24 秒画面，以最高 24 FPS 循环播放。缓存完成后停止实时采集。 |
 | 保留视频原画质 | 选择兼容的 **MP4** 或 **WebM** 工坊壁纸，直接播放原片。打开「光随鼠标」还可以叠加跟随指针移动的柔光。 |
 
-**4K（3840 × 2160）和 60 FPS 是可设置的上限。** 实际清晰度与帧率取决于壁纸源文件、显卡和引擎设置。Prism Glow 不会修改 Wallpaper Engine 的全局帧率。
+**4K（3840 × 2160）和 60 FPS 是可设置的上限。** 实际清晰度与帧率取决于壁纸源文件、显卡和引擎设置。Wallpaper Codex Engine 不会修改 Wallpaper Engine 的全局帧率。
 
 <details>
 <summary>网页壁纸兼容性与雨滴特效</summary>
@@ -76,9 +78,9 @@
 - 程序扫描 `CODEX_HOME` 目录下的 `sessions` 和 `archived_sessions`，默认位置为 `%USERPROFILE%\.codex`。只解析 `token_usage_record` 用量条目，不解析聊天正文，不读取账号令牌，也不请求账号接口。
 - 按本地日历日统计，包含今天。跨文件按响应 ID 去重，只计每次响应自己的用量，不重复累加线程总量。一次对话可以包含多次响应。
 - **Token 总量** 为输入加输出。缓存输入已计入输入，推理已计入输出。**模型占比** 为该模型总量除以同一时段的本机总量。
-- **缓存命中率** 为时段内缓存输入之和除以输入之和。没有输入时显示横线，缺少模型名时显示「未标注」。
-- 旧版日志、已清理的文件、缺少响应 ID 的记录或其他设备上的用量可能无法计入。遇到不可读条目或达到扫描上限时，面板会提示结果不完整。
-- 首页热力图独立记录，可在「数据」下方开启，支持近 7 天、近 30 天或全年视图。读取本机用量不会覆盖历史热力图，清空热力图也不会删除会话文件。
+- **缓存命中率** 为时段内缓存输入之和除以输入之和。没有输入时显示横线，缺少模型名时显示「未标注」。每个时段最多单列 128 个模型，其余有名称的模型合计到「其他模型」。
+- 旧版日志、已清理的文件、缺少响应 ID 的记录或其他设备上的用量可能无法计入。遇到不可读条目、超过 64 KiB 的用量记录或达到扫描上限时，面板会提示结果不完整。
+- 首页热力图只保存每日汇总。在多窗口之间交接时，去重信息只在内存中传递。可在「数据」下方开启，支持近 7 天、近 30 天或全年视图。读取本机用量不会覆盖历史热力图，清空热力图也不会删除会话文件。
 
 </details>
 
@@ -120,4 +122,4 @@ npm.cmd run test:renderer
 
 [Deepsleep114](https://github.com/Deepsleep114) 于 2026-12-28 发布的 Prism Glow v0.1.0 基于 [XiGuaOhh 的 Codex Prism v0.4.7](https://github.com/XiGuaOhh/codex-prism/tree/v0.4.7) 修改。原作为 [RMvdesi 的 Obsidian Prism](https://github.com/RMvdesi/obsidian-prism)。本项目独立维护，与 OpenAI、Wallpaper Engine 和上游作者没有官方隶属或代言关系。再分发时请保留许可证、声明和界面致谢。
 
-[GPL-3.0-only](LICENSE) · [修改声明](NOTICE) · [第三方致谢](THIRD_PARTY_NOTICES.md) · [更新记录](CHANGELOG.md) · [English](README.md#prism-glow)
+[GPL-3.0-only](LICENSE) · [修改声明](NOTICE) · [第三方致谢](THIRD_PARTY_NOTICES.md) · [更新记录](CHANGELOG.md) · [English](README.md#wallpaper-codex-engine)

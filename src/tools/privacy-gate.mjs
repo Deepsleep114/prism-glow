@@ -57,8 +57,8 @@ export function runPrivacyAndLicenseGate({ rootDir = REPO_ROOT } = {}) {
     else errors.push('Missing or modified wallpaper asset: ' + asset.file);
   }
   for (const [previewFile, expected] of [
-    ['docs/preview.png', 'e7e377269a8b1473ea0bf74a095f1074c75b53966617c27da97eaeb9430da117'],
-    ['docs/preview-en.png', 'dc42d61078b6f976a9cf5157c85c4a0e5f9b09dc47cbbca88189e51835b4e700']
+    ['docs/preview.png', '72aa7c733784d90d73cf5e8ef8f77411f7d2da28ca26bd76ad03ab94ceb888c3'],
+    ['docs/preview-en.png', '45378357f4a7691f5c78b75d496c9d82e9ddc8235f2d2032a52ad3f718fd1001']
   ]) {
     const preview = path.join(rootDir, previewFile);
     if (fs.existsSync(preview) && createHash('sha256').update(fs.readFileSync(preview)).digest('hex') === expected) {
