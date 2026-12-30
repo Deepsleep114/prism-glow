@@ -27,12 +27,16 @@ Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://
 
 **Already using Prism Glow or Codex Prism?** Keep the old folder. Both versions share settings, a shortcut and a sign-in task. Enable only one version at a time. See [Backups and removal](#backups-and-removal).
 
-**Use a trusted PC.** The launcher opens a local debugging port that other programs on the same computer could use to control Codex. Turning off visual effects leaves this port open. Codex updates may affect compatibility.
+**Use a trusted PC.** The launcher opens a local debugging port that other programs on the same computer could use to control Codex. Turning off visual effects leaves this port open. To end debugging, save your work, quit Codex from the system tray, then use the regular **Codex** shortcut.
 
 <details>
 <summary>Check your setup or fix a missing panel</summary>
 
 Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build, bundled media, saved settings and launcher state without installing. Setup stops if another program owns a shortcut with the same name. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
+
+Codex updates may change the layout. In the **development build**, choose **System → Compatibility → Check** to inspect the current window’s app frame, title bar and composer without reading chat content. If the page is not ready, open a chat and try again after it loads. The v0.1.1 installer predates this button.
+
+If the panel won't open, run `npm.cmd run probe` from the project folder. The development build reports each main and detached window in `windows`. `primaryOk` describes the preferred window, while `ok` requires every window to pass. A loading window leaves wallpaper playback in other windows alone.
 
 </details>
 
@@ -107,10 +111,14 @@ npm.cmd test
 npm.cmd run test:gates
 ```
 
-For optional UI tests with Edge, run the following commands. Use synthetic data and keep local logs and settings out of commits.
+[GitHub Actions](.github/workflows/checks.yml) runs the Windows checks on Node.js 22 and 24 for pushes to main and pull requests. A separate UI job uses a test browser and the [v0.1.0 source](https://github.com/Deepsleep114/prism-glow/tree/v0.1.0) to exercise rollback. Use synthetic data and keep local logs and settings out of commits.
+
+For the same UI checks locally, set `PRISM_PREVIOUS_DIR` to the root of a separate v0.1.0 checkout. Without it, the previous-host rollback case is omitted. The following dependencies are only needed for testing.
 
 ```powershell
-npm.cmd install --no-save --package-lock=false playwright-core
+npm.cmd install --no-save --package-lock=false --ignore-scripts playwright-core@1.62.1
+node node_modules/playwright-core/cli.js install --no-shell chromium
+$env:PRISM_BROWSER_PATH = node -p "require('playwright-core').chromium.executablePath()"
 npm.cmd run test:renderer
 ```
 

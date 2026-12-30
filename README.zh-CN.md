@@ -27,12 +27,16 @@ Prism Glow 已更名为 **Wallpaper Codex Engine**，沿用原设置、壁纸图
 
 **已经装过 Prism Glow 或 Codex Prism？** 请先保留旧版目录。两版共用设置、启动入口和登录启动任务，一次启用一个版本。详见[备份与卸载](#备份与卸载)。
 
-**请在可信电脑上使用。** 启动器会开启本机回环调试端口，其他本地程序可能通过该端口控制 Codex。仅关闭美化开关不会关闭调试端口。客户端升级可能影响兼容性。
+**请在可信电脑上使用。** 启动器会开启本机回环调试端口，其他本地程序可能通过该端口控制 Codex。关闭美化时端口仍然开放。如需结束调试，请保存工作，从系统托盘完全退出，再用普通 **Codex** 入口启动。
 
 <details>
 <summary>检查安装环境或排查面板未显示的问题</summary>
 
 在解压目录打开 PowerShell，运行 `.\Install.cmd --check`。它会检查 Windows 客户端、Node.js、界面编译、内置资源、已有配置和启动入口，不会安装。遇到其他程序的同名快捷方式时，安装会停止并保留原件。如果启动器提示普通版 Codex 已打开，请先保存工作，从托盘完全退出后再打开 **Codex (Prism)**。启动器不会强制结束会话。
+
+客户端更新后，部分页面的结构可能发生变化。**当前开发版**可在「系统 → 窗口兼容性 → 检查」中检查当前窗口的界面框架、标题栏和输入区，不读取对话。如果页面尚未就绪，先打开对话，等待加载完成后再试。这个按钮尚未包含在 v0.1.1 安装包中。
+
+面板打不开时，可在项目目录运行 `npm.cmd run probe`。开发版的 `windows` 会分别列出主窗口和分离窗口的状态。`primaryOk` 表示首选窗口的检查结果，`ok` 要求所有窗口通过。某个窗口仍在加载时，其他窗口的壁纸会继续运行。
 
 </details>
 
@@ -107,10 +111,14 @@ npm.cmd test
 npm.cmd run test:gates
 ```
 
-如需在 Edge 里做界面回归测试，再运行以下命令。请用合成数据测试，勿提交本机日志或用户配置。
+[GitHub Actions](.github/workflows/checks.yml) 在推送到 main 或提交合并请求时检查 Windows 上的 Node.js 22 和 24。界面回归使用单独的测试浏览器和 [v0.1.0 源码](https://github.com/Deepsleep114/prism-glow/tree/v0.1.0)验证回退。请用合成数据测试，勿提交本机日志或用户配置。
+
+如需在本机复现界面回归，把 `PRISM_PREVIOUS_DIR` 设为单独解压的 v0.1.0 项目根目录。未设置时，测试会省略旧版回退用例。下列依赖仅用于开发测试。
 
 ```powershell
-npm.cmd install --no-save --package-lock=false playwright-core
+npm.cmd install --no-save --package-lock=false --ignore-scripts playwright-core@1.62.1
+node node_modules/playwright-core/cli.js install --no-shell chromium
+$env:PRISM_BROWSER_PATH = node -p "require('playwright-core').chromium.executablePath()"
 npm.cmd run test:renderer
 ```
 
