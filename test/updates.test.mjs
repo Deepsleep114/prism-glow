@@ -12,6 +12,7 @@ import {download,latest} from '../src/updates/github.mjs';
 import {createUpdater,resetUi} from '../src/updates/service.mjs';
 import {getPaths} from '../src/config/store.mjs';
 import {stopDaemonAndWait,WINDOW_STATUS} from '../src/daemon/daemon.mjs';
+import {acquireDaemon} from '../src/daemon/ownership.mjs';
 import {buildVbsRunner} from '../src/platform/win-launcher.mjs';
 import {CdpSession,listEligiblePages} from '../src/cdp/transport.mjs';
 import {verifyLoopbackEndpoint} from '../src/platform/codex-env.mjs';
@@ -212,14 +213,14 @@ test('GitHub release requests reject draft builds, cross-origin redirect chains 
   assert.equal(await download(asset,async()=>++calls===1?Response.redirect('https://release-assets.githubusercontent.com/test',302):new Response(raw)),raw);
   assert.equal(calls,2);
 });
-test('shutdown timeout never signals a stale PID beyond liveness checks',async t=>{
-  const dir=home(t),p=getPaths(dir),signals=[];
-  fs.mkdirSync(p.root);
-  fs.writeFileSync(p.pidFile,'12345\n');
-  t.mock.method(process,'kill',(pid,signal)=>{signals.push(signal);return true;});
-  await assert.rejects(stopDaemonAndWait(0,dir),/timeout|timed out/);
-  assert.deepEqual(signals,[0]);
-  assert.equal(fs.existsSync(p.stopFlagFile),true);
+test('shutdown timeout never forcibly terminates a slow daemon',async t=>{
+  const dir=home(t),owner=await acquireDaemon(dir),signals=[];
+  try {
+    t.mock.method(process,'kill',(pid,signal)=>{signals.push(signal);return true;});
+    await assert.rejects(stopDaemonAndWait(0,dir),/timeout|timed out/);
+    assert.ok(signals.every(signal=>signal===0));
+    assert.equal(owner.shouldStop(),true);
+  } finally { owner.release(); }
 });
 test('loopback fetches reject redirects, sockets reject unrelated routes, Chinese launch paths round trip',async t=>{
   const seen=[];

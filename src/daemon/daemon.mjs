@@ -11,22 +11,20 @@
 import { createEngine } from './wallpaper-engine/service.mjs';
 import { recovery } from './update-recovery.mjs';
 import { configSync } from './config-sync.mjs';
-import fs from 'node:fs';
+import { acquireDaemon } from './ownership.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { CdpSession, HOST_BINDING_NAME, listEligiblePages } from '../cdp/transport.mjs';
 import { wallpaperUploads } from './wallpaper-uploads.mjs';
 import {
   appendLog,
-  atomicWriteFileSync,
-  ensureDataDirs,
-  getPaths,
   writeRuntimeState,
 } from '../config/store.mjs';
 import { discoverActiveCodexEndpoint, probeCodexPackage } from '../platform/codex-env.mjs';
 import { repairShortcutIcon } from '../platform/win-launcher.mjs';
 import { BASE_VERSION, compileRuntimeBundle, UPDATE_ACCESS, UI_INSTANCE } from '../runtime/bundle-compiler.mjs';
 import { scanInWorker } from './local-usage.mjs';
+export { readExistingDaemonPid, stopDaemonAndWait } from './ownership.mjs';
 
 const POLL_MS = 2500;
 
@@ -44,50 +42,18 @@ export const WINDOW_STATUS = `(() => {
     document.getElementById('codex-prism-dock-host') && window.__codexPrismVersion || '';
 })()`;
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return Boolean(err && err.code === 'EPERM');
-  }
-}
-
-export function readExistingDaemonPid(homeDir = os.homedir()) {
-  const { pidFile } = getPaths(homeDir);
-  try {
-    if (!fs.existsSync(pidFile)) return 0;
-    const pid = Number.parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
-    return isPidAlive(pid) ? pid : 0;
-  } catch {
-    return 0;
-  }
-}
-
-// A stale PID can belong to another process. Only request cooperative shutdown.
-export async function stopDaemonAndWait(timeoutMs=15000, homeDir=os.homedir()) {
-  const paths=ensureDataDirs(homeDir);
-  const pid=readExistingDaemonPid(homeDir);
-  if(!pid) return {stopped:true,wasRunning:false};
-  atomicWriteFileSync(paths.stopFlagFile,String(Date.now())+'\n');
-  const deadline=Date.now()+timeoutMs;
-  while(Date.now()<deadline){
-    if(!readExistingDaemonPid(homeDir)) return {stopped:true,wasRunning:true,pid};
-    await new Promise(r=>setTimeout(r,200));
-  }
-  throw Error('Prism shutdown timed out. Installation and removal stopped. No process was killed.');
-}
-
 export async function runDaemon({ homeDir = os.homedir() } = {}) {
-  const paths = ensureDataDirs(homeDir);
-  const existingPid = readExistingDaemonPid(homeDir);
-  if (existingPid && existingPid !== process.pid) {
-    return { ok: true, alreadyRunning: true, pid: existingPid };
+  const instance = await acquireDaemon(homeDir);
+  if (!instance.release) return { ok: true, alreadyRunning: true, pid: instance.pid };
+  try {
+    return await pollDaemon(homeDir, instance);
+  } finally {
+    instance.release();
   }
-  if (fs.existsSync(paths.stopFlagFile)) fs.unlinkSync(paths.stopFlagFile);
-  atomicWriteFileSync(paths.pidFile, `${process.pid}\n`);
+}
 
+async function pollDaemon(homeDir, instance) {
+  const { paths } = instance;
   let stopping = false;
   const sessions = new Map(); // targetId -> { session, snapshot, pushedMediaKey }
   const engine = createEngine(paths.root);
@@ -217,23 +183,19 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
       bareCodexRunning: false,
       reason,
     }, homeDir);
-    try {
-      if (fs.existsSync(paths.pidFile)) {
-        const owner = Number.parseInt(fs.readFileSync(paths.pidFile, 'utf8').trim(), 10);
-        if (owner === process.pid) fs.unlinkSync(paths.pidFile);
-      }
-    } catch {}
+    instance.release();
     process.exit(0);
   }
 
-  process.on('SIGINT', () => cleanupAndExit('SIGINT'));
-  process.on('SIGTERM', () => cleanupAndExit('SIGTERM'));
+  let shutdown;
+  const onSignal = reason => { shutdown ??= cleanupAndExit(reason); };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
   appendLog(`Codex Prism daemon started (pid=${process.pid})`, homeDir);
 
   while (!stopping) {
-    if (fs.existsSync(paths.stopFlagFile)) {
-      try { fs.unlinkSync(paths.stopFlagFile); } catch {}
+    if (instance.shouldStop()) {
       await cleanupAndExit('stop-flag');
       break;
     }
@@ -354,4 +316,8 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
 
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
+  // A signal can interrupt the polling delay. Keep ownership through cleanup.
+  process.off('SIGINT', onSignal);
+  process.off('SIGTERM', onSignal);
+  await shutdown;
 }
