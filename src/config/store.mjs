@@ -54,7 +54,7 @@ export function assertNoSymlink(targetPath) {
       }
     } catch (err) {
       if (err && err.code === 'ENOENT') continue;
-      if (err && err.message?.startsWith('Refusing symbolic link')) throw err;
+      throw err;
     }
   }
   return resolved;
@@ -95,19 +95,26 @@ export function ensureDataDirs(homeDir = os.homedir()) {
 
 export function readConfig(homeDir = os.homedir()) {
   const p = ensureDataDirs(homeDir);
-  if (!fs.existsSync(p.configFile)) {
-    const def = createDefaultConfig();
-    atomicWriteFileSync(p.configFile, `${JSON.stringify(def, null, 2)}\n`);
-    return def;
-  }
+  assertNoSymlink(p.configFile);
+  let raw;
   try {
-    assertNoSymlink(p.configFile);
-    const raw = fs.readFileSync(p.configFile, 'utf8').replace(/^\uFEFF/, '');
-    const parsed = JSON.parse(raw);
-    return normalizeConfig(parsed);
-  } catch {
-    return createDefaultConfig();
+    raw = fs.readFileSync(p.configFile, 'utf8');
+  } catch (error) {
+    // Only a missing file is a first run. Never merge a patch into a guessed
+    // baseline. Even a transient sharing violation must leave the file intact.
+    if (error.code !== 'ENOENT') throw error;
+    const def = createDefaultConfig();
+    try {
+      fs.writeFileSync(p.configFile, JSON.stringify(def,null,2)+'\n', {flag:'wx',mode:0o600});
+      return def;
+    } catch (conflict) {
+      if (conflict.code !== 'EEXIST') throw conflict;
+      raw = fs.readFileSync(p.configFile, 'utf8');
+    }
   }
+  const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw Error('Invalid Prism configuration');
+  return normalizeConfig(parsed);
 }
 
 export function writeConfig(nextConfig, homeDir = os.homedir()) {
@@ -155,7 +162,7 @@ export function resolveWallpaperFilePath(fileName, homeDir = os.homedir()) {
   return candidate;
 }
 
-export function saveWallpaperBuffer({ buffer, name, mime, thumb = ''}, homeDir = os.homedir()) {
+export function saveWallpaperBuffer({ buffer, name, mime, thumb = '', activate = true }, homeDir = os.homedir()) {
   const normMime = String(mime || '').trim().toLowerCase();
   const isVideo = ALLOWED_VIDEO_MIMES.includes(normMime);
   const isImage = ALLOWED_IMAGE_MIMES.includes(normMime);
@@ -176,25 +183,33 @@ export function saveWallpaperBuffer({ buffer, name, mime, thumb = ''}, homeDir =
   }
   const target = resolveWallpaperFilePath(fileName, homeDir);
   if (!target) throw new Error('Invalid wallpaper target path');
-  atomicWriteFileSync(target, buffer);
-  if (typeof thumb === 'string' && thumb.length <= 24000 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(thumb)) {
-    atomicWriteFileSync(target + '.preview', Buffer.from(thumb, 'base64'));
+  const item = { file:fileName, name:String(name || fileName).slice(0,128), mime:normMime };
+  const created = [];
+  function add(file, bytes) {
+    assertNoSymlink(file);
+    if (fs.statSync(file,{throwIfNoEntry:false})) return;
+    atomicWriteFileSync(file,bytes);
+    created.push(file);
   }
-  const updated = updateConfigPatch(
-    {
-      wallpaper: {
-        enabled: true,
-        scene: '',
-        recent: [fileName, ...wallpaper.recent],
-        kind: isVideo ? 'video' : 'image',
-        file: fileName,
-        name: String(name || fileName).slice(0, 128),
-        mime: normMime,
-      },
-    },
-    homeDir
-  );
-  return { fileName, target, config: updated };
+  try {
+    // Content-addressed imports can share both the original and the thumbnail.
+    add(target,buffer);
+    if (typeof thumb === 'string' && thumb.length <= 24000 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(thumb)) {
+      add(target + '.preview',Buffer.from(thumb,'base64'));
+    }
+    const patch = activate
+      ? { ...item, enabled:true, scene:'', recent:[fileName,...wallpaper.recent] }
+      : { library:[...wallpaper.library,item] };
+    const config = updateConfigPatch({wallpaper:patch},homeDir);
+    return {fileName,target,config};
+  } catch (error) {
+    if (!wallpaper.library.some(x=>x.file===fileName)) {
+      for (const file of created.reverse()) {
+        try { fs.unlinkSync(file); } catch (cleanup) { appendLog('Import cleanup: '+cleanup.code,homeDir); }
+      }
+    }
+    throw error;
+  }
 }
 
 // Only thumbnails for registered wallpapers are transported. Originals stay on disk
