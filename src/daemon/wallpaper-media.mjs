@@ -2,6 +2,20 @@
 import fs from 'node:fs';
 import { resolveWallpaperFilePath } from '../config/store.mjs';
 import { SPECTRUM, readSpectrumAsset, spectrumVideo, spectrumReading } from '../config/spectrum.mjs';
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from '../config/schema.mjs';
+
+// Validate an indexed selection before changing config.json. Keep these bytes
+// for the initial delivery so multiple windows don't have to reopen the file.
+export function readLocalMedia(wp,homeDir) {
+  const file=resolveWallpaperFilePath(wp.file,homeDir);
+  if (!file) throw Error('Invalid wallpaper');
+  const st=fs.statSync(file);
+  const limit=wp.mime.startsWith('video/') ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  if (!st.isFile() || st.size<1 || st.size>limit) throw Error('Invalid wallpaper');
+  const bytes=fs.readFileSync(file);
+  if (st.size!==bytes.length) throw Error('Wallpaper changed');
+  return bytes;
+}
 
 export function activeMediaKey(cfg, homeDir) {
   const wp = cfg.wallpaper;
@@ -39,11 +53,11 @@ function boundaries(bytes) {
 
 // Deliver each slice separately so a full base64 string is never allocated by the daemon.
 // The renderer consumes and deletes this per-window queue in __codexPrismApplyHostState.
-export async function transferWallpaper(session, cfg, homeDir) {
+export async function transferWallpaper(session, cfg, homeDir, selectedBytes) {
   const file = cfg.wallpaper.file;
   const bytes = file === SPECTRUM.file
     ? readSpectrumAsset(spectrumVideo)
-    : fs.readFileSync(resolveWallpaperFilePath(file, homeDir));
+    : selectedBytes ?? readLocalMedia(cfg.wallpaper,homeDir);
   await session.evaluate('window.__codexPrismIncomingMedia = []; true;');
   if (!bytes) return;
   const queue='window.__codexPrismIncomingMedia';

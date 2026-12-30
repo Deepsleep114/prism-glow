@@ -275,15 +275,20 @@ function wallpaperView(ui) {
       : thumbs[key] || (!media.mime.startsWith('video/') && paper.getPreviewUrl(key));
     const tile = el('div',featured ? 'scene-tile featured-video' : 'scene-tile');
     const apply = () => {
-      win.__codexPrismEnginePanel?.disable();
       const recent = [key,...wp.recent.filter(x=>x!==key)].slice(0,12);
       if (featured && selected && !paper.getPreviewUrl(key)) {
-        if (!ui.busy && sendHost({type:'requestSync'})) ui.loading();
+        if (!ui.busy && sendHost({type:'requestSync'})) ui.loading(key);
         return;
       }
-      if (media && !paper.getPreviewUrl(key)) ui.loading();
-      patchConfig({enabled:true,wallpaper:{enabled:true,scene:scene?key:'',recent,
-        ...(media && {...media,kind:media.mime.startsWith('video/')?'video':'image'})}});
+      const patch={enabled:true,wallpaper:{enabled:true,scene:scene?key:'',recent,
+        ...(media && {...media,kind:media.mime.startsWith('video/')?'video':'image'})}};
+      if (media && !paper.getPreviewUrl(key)) {
+        ui.loading(key);
+        // Keep the current layer until the host verifies the local file.
+        if (!featured) return preferences.save(patch);
+      } else ui.cancelLoading();
+      win.__codexPrismEnginePanel?.disable();
+      patchConfig(patch);
     };
     const preview = thumb ? el('img','') : icon(media?.mime.startsWith('video/')?'play':'wallpaper',22);
     if (thumb) {preview.src=thumb; preview.alt='';}

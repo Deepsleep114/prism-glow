@@ -2605,6 +2605,104 @@ test('manual stop and reduced motion never trigger a success sweep',async t=>{
   assert.equal(await page.locator('.cp-task-flow').count(),0);
 });
 
+test('gallery waits for disk validation, ignores stale upload replies, and preserves later user choices', async t=>{
+  const os=(await import('node:os')).default;
+  const {readConfig,writeConfig}=await import('../src/config/store.mjs');
+  const {configSync}=await import('../src/daemon/config-sync.mjs');
+  const {wallpaperUploads}=await import('../src/daemon/wallpaper-uploads.mjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'prism-gallery-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const missing={file:'missing.jpg',mime:'image/jpeg',name:'不可用'};
+  const cfg=writeConfig({language:'zh-CN',wallpaper:{enabled:true,scene:'aurora',library:[missing]}},home);
+  const page=await fixture(t,cfg);
+  page.setDefaultTimeout(5000);
+  const entry={ready:true,session:{evaluate:source=>page.evaluate(source)}};
+  const sync=configSync(home,new Map([['main',entry]]),()=>false);
+  const receive=wallpaperUploads(home,sync,()=>false);
+  sync.refresh();
+  await sync.push(entry,true);
+  await page.evaluate(()=>{
+    window.sent=[];
+    window.__codexPrismHostCall=value=>sent.push(JSON.parse(value));
+    const decode=HTMLImageElement.prototype.decode;
+    const gate=new Promise(resolve=>window.resumeDecode=resolve);
+    HTMLImageElement.prototype.decode=async function(){
+      if(this.src.startsWith('blob:')){ window.decoding=true;await gate; }
+      return decode.call(this);
+    };
+  });
+  const flush=async()=>{
+    for(const msg of await page.evaluate(()=>sent.splice(0))) {
+      if(msg.type==='patchConfig') await sync.save(entry,msg);
+      else await receive(entry,msg);
+      await entry.sync;
+    }
+  };
+  await page.keyboard.press('Alt+Shift+p');
+  await page.locator('[data-tab=wallpaper]').click();
+  const upload=page.getByRole('button',{name:'导入图片或视频'});
+  const layer=page.locator('#codex-prism-wallpaper-layer .cp-wp-media');
+  await page.getByRole('button',{name:'本地',exact:true}).click();
+  await page.locator('button.preview[aria-label="不可用"]').click();
+  assert.equal(await layer.getAttribute('data-source'),'aurora');
+  await flush();
+  assert.ok(await upload.isEnabled());
+  assert.equal(await layer.getAttribute('data-source'),'aurora');
+  assert.match(await page.locator('.notice').innerText(),/无法读取/);
+  await page.getByRole('button',{name:'精选',exact:true}).click();
+  const file={name:'lake.jpg',mimeType:'image/jpeg',buffer:fs.readFileSync(new URL('../assets/spectrum/preview.jpg',import.meta.url))};
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.waitForFunction(()=>window.decoding);
+  await flush();
+  await page.evaluate(()=>window.__codexPrismImportDone('unrelated',true));
+  assert.ok(await upload.isDisabled());
+  await page.locator('button.preview[aria-label="月海"]').click();
+  await flush();
+  await page.evaluate(()=>resumeDecode());
+  await page.waitForFunction(()=>sent.some(x=>x.type==='wallpaperCommit'));
+  await flush();
+  const {wallpaper}=readConfig(home);
+  assert.equal(wallpaper.scene,'moon');
+  assert.ok(wallpaper.library.some(item=>item.name==='lake.jpg'));
+  assert.equal(await layer.getAttribute('data-source'),'moon');
+  assert.ok(await upload.isEnabled());
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.waitForFunction(()=>sent.some(x=>x.type==='wallpaperCommit'));
+  await flush();
+  assert.equal(readConfig(home).wallpaper.name,'lake.jpg');
+  assert.equal(await layer.getAttribute('data-source'),readConfig(home).wallpaper.file);
+  assert.ok(await upload.isEnabled());
+});
+
+test('a stale save rejection cannot undo a newer edit',async t=>{
+  const cfg=normalizeConfig({language:'zh-CN',highRefresh:true});
+  const p=await fixture(t,cfg);
+  p.setDefaultTimeout(4000);
+  await p.evaluate(cfg=>{
+    window.__codexPrismApplyHostState({...cfg,_ack:0},false);
+    window.sent=[];
+    window.__codexPrismHostCall=value=>sent.push(JSON.parse(value));
+  },cfg);
+  await p.keyboard.press('Alt+Shift+p');
+  await p.locator('[data-tab=motion]').click();
+  const box=p.locator('[data-setting=highRefresh]');
+  await box.click();
+  await box.click();
+  const ids=await p.evaluate(()=>sent.filter(x=>x.type==='patchConfig').map(x=>x.requestId));
+  assert.deepEqual(ids,[1,2]);
+  assert.equal(await p.evaluate(cfg=>{
+    window.__codexPrismSaveError(1,false);
+    return window.__codexPrismApplyHostState({...cfg,_ack:1,highRefresh:false},false);
+  },cfg),'superseded');
+  assert.equal(await box.getAttribute('aria-checked'),'true');
+  await p.evaluate(cfg=>{
+    window.__codexPrismSaveError(2,false);
+    window.__codexPrismApplyHostState({...cfg,_ack:2,highRefresh:false},false);
+  },cfg);
+  assert.equal(await box.getAttribute('aria-checked'),'false');
+  assert.match(await p.locator('.notice').innerText(),/保存失败/);
+});
+
 test('the dock persists each motion switch and previews stay local',async t=>{
   const page=await fixture(t,workSettings);
   await page.evaluate(()=>{

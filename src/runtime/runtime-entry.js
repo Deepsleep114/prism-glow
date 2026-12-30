@@ -24,8 +24,12 @@ const layoutSel = '[data-app-shell-main-pane],[data-app-shell-left-panel-appeara
 const editorSel = composerSel + ' :is(.ProseMirror, [contenteditable="true"], textarea)';
 const styleVar = (name, value) => de.style.setProperty('--codex-prism-' + name, value);
 
+let lastWrite=0, receipts=false, readWarning=false;
 function sendHost(payload) {
   if (disposed || typeof win.__codexPrismHostCall !== 'function') return false;
+  if (receipts && ['patchConfig','resetConfig','wallpaperClear'].includes(payload.type)) {
+    payload.requestId=++lastWrite;
+  }
   win.__codexPrismHostCall(JSON.stringify(payload));
   return true;
 }
@@ -109,13 +113,14 @@ function viewPreferences() {
     saved=null;
     try { win.localStorage.removeItem(key); } catch {}
   }
+  function resetDone() {
+    win.__codexPrismEnginePanel?.disable();
+    clear();clearSwitches();clearRing();
+    if(heat.prefs.enabled)heat.change({enabled:false,show:true,range:'all'});
+  }
   function reset() {
-    if(sendHost({type:'resetConfig'})){
-      win.__codexPrismEnginePanel?.disable();
-      clear();clearSwitches();clearRing();
-      if(heat.prefs.enabled)heat.change({enabled:false,show:true,range:'all'});
-    }
-    else dock.offline();
+    if (!sendHost({type:'resetConfig'})) return dock.offline();
+    if (!receipts) resetDone();
   }
   function save(patch) {
     if(oldRing && Object.hasOwn(patch,'hideNativeRing')){
@@ -190,7 +195,7 @@ function viewPreferences() {
     }
     applyAll();
   });
-  return {receive,save,reset};
+  return {receive,save,reset,resetDone};
 }
 const preferences=viewPreferences();
 config=preferences.receive(initial);
@@ -244,7 +249,8 @@ function dispose() {
   }
   for (const name of de?.getAttributeNames() || []) if (name.startsWith('data-codex-prism-')) de.removeAttribute(name);
   for (const name of [...(de?.style || [])]) if (name.startsWith('--codex-prism-')) de.style.removeProperty(name);
-  for (const key of ['Version', 'Instance', 'StateRevision', 'Dispose', 'ApplyHostState', 'IncomingMedia', 'MediaError', 'UpdateState']) {
+  for (const key of ['Version', 'Instance', 'StateRevision', 'Dispose', 'ApplyHostState', 'IncomingMedia',
+    'MediaError', 'ImportDone', 'UpdateState', 'SaveError', 'ResetDone']) {
     delete win['__codexPrism' + key];
   }
 }
@@ -275,7 +281,14 @@ function boot() {
     win.__codexPrismApplyHostState = (next, includesMedia, engineSupport=false) => {
       if (disposed || !next) return false;
       dock.engineSupport=engineSupport===true;
-      const { _revision, _thumbs, ...settings } = next;
+      const { _revision, _thumbs, _ack, _readError, ...settings } = next;
+      receipts=Number.isSafeInteger(_ack);
+      if (_ack && _ack < lastWrite) {
+        if (includesMedia) delete win.__codexPrismIncomingMedia;
+        return 'superseded';
+      }
+      if (_readError && !readWarning) dock.toast(text('无法读取设置，已保留原配置','Cannot read settings. The original file was preserved.'));
+      readWarning=Boolean(_readError);
       if (_thumbs) thumbs = _thumbs;
       config = preferences.receive(settings);
       win.__codexPrismStateRevision = String(_revision || '');
@@ -297,7 +310,13 @@ function boot() {
       } else dock.synced(includesMedia);
       return true;
     };
-    win.__codexPrismMediaError = reason => dock.mediaError(reason);
+    win.__codexPrismMediaError = dock.mediaError;
+    win.__codexPrismImportDone = dock.importDone;
+    win.__codexPrismResetDone = preferences.resetDone;
+    win.__codexPrismSaveError = (id,media) => {
+      if (id && id!==lastWrite) return;
+      dock.mediaError(media?'unavailable':'settings');
+    };
     win.__codexPrismUpdateState = dock.updateState;
     applyAll();
     win.__codexPrismInstance = instance;

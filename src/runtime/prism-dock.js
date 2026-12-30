@@ -8,7 +8,7 @@ function mountPrismDock() {
   host.id = 'codex-prism-dock-host';
   const shadow = host.attachShadow({mode:'open'});
   let open = false, activeTab = 'appearance', previous, titlebar;
-  let importing = false, updateTimer, iconTimer;
+  let importing = '', pendingFile = '', importTimer, updateTimer, iconTimer;
   let toastTimer, busyTimer, confirmNode, dragging, lastRender, lastWidth, positionId;
   const views = {appearance:appearanceView,wallpaper:wallpaperView,motion:motionView,mascot:mascotView,usage:()=>usage.view(),system:systemView};
   const opener = button('trigger','Prism Dock',()=>setOpen(!open),mark());
@@ -37,13 +37,18 @@ function mountPrismDock() {
   shadow.append(el('style','',DOCK_CSS),opener,panel,upload);
   doc.body.append(host);
   const ui = {
-    filter:'all',busy:false,toast,hide,show,ask,refresh:()=>render(true),
+    filter:'all',get busy(){return Boolean(importing || pendingFile);},toast,hide,show,ask,refresh:()=>render(true),
     update:{phase:'idle',current:UI_VERSION,bytes:0},repairIcon,
     pick:()=>upload.click(),
-    loading() {
-      ui.busy=true;
+    cancelLoading() {
+      clearTimeout(busyTimer);
+      pendingFile='';
+    },
+    loading(key) {
+      pendingFile=key;
       clearTimeout(busyTimer);
       busyTimer=setTimeout(()=>mediaError('failed'),35000);
+      render();
     },
   };
   const usage=glowUsage(ui,()=>open && activeTab==='usage' && !confirmNode);
@@ -297,9 +302,16 @@ function mountPrismDock() {
     if (!titlebar?.isConnected) schedulePosition();
     render();
   }
-  function mediaError(reason) {
-    clearTimeout(busyTimer); importing=false; ui.busy=false;render();
+  function mediaError(reason,id) {
+    if (id) {
+      if (id!==importing) return;
+      clearTimeout(importTimer);
+      importing='';
+    } else ui.cancelLoading();
+    render();
     toast(reason==='full' ? text('图库已满，请先移除一项','Gallery full. Remove an item first.') :
+      reason==='settings' ? text('设置保存失败，已恢复上次保存的值','Could not save settings. Restored saved values.') :
+      reason==='unavailable' ? text('壁纸文件已丢失或无法读取，请重新导入','Wallpaper unavailable. Import it again.') :
       reason==='spectrum' ? text('极光流光视频缺失或损坏，请更新插件。','Prism Spectrum is missing or corrupt. Update Codex Prism.') :
       reason==='offline' ? text('未连接到 Prism 后台，设置仅在当前窗口生效','Prism offline. Changes are temporary.') :
       text('载入失败，请检查媒体格式和大小','Cannot load media. Check format and size.'));
@@ -308,11 +320,13 @@ function mountPrismDock() {
     const file=upload.files?.[0];
     upload.value='';
     if (!file || ui.busy) return;
-    importing=true;ui.loading();render();
+    const id=importing='wp-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+    importTimer=setTimeout(()=>mediaError('failed',id),35000);
+    render();
     toast(text('正在导入…','Importing…'));
     try {
-      await paper.uploadMediaFile(file,sendHost);
-    } catch (error) {mediaError(error.message);}
+      await paper.uploadMediaFile(file,sendHost,id,()=>!disposed && importing===id);
+    } catch (error) {mediaError(error.message,id);}
   };
   handle.onpointerdown=e=>{
     if (e.button!==0 || !open) return;
@@ -359,20 +373,28 @@ function mountPrismDock() {
   syncPosition();
   return {
     apply, updateState, toast, schedulePosition, offline:()=>mediaError('offline'),mediaError,
-    synced(media) {
-      if (media && ui.busy) {
-        clearTimeout(busyTimer);ui.busy=false;
-        if (importing) {
-          win.__codexPrismEnginePanel?.disable();
-          ui.filter='local';
-          mascot.notify('files-changed');
-          importing=false;
-        }
-        toast(text('已应用壁纸','Wallpaper applied'));
+    importDone(id,activated) {
+      if (!id || id!==importing) return;
+      clearTimeout(importTimer);
+      importing='';
+      if (activated) {
+        win.__codexPrismEnginePanel?.disable();
+        ui.filter='local';
       }
+      mascot.notify('files-changed');
+      render(true);
+      toast(activated ? text('已应用壁纸','Wallpaper applied') : text('已导入图库，保留当前壁纸','Imported. Kept current wallpaper.'));
+    },
+    synced(media) {
+      if (pendingFile && config.wallpaper.file===pendingFile && !config.wallpaper.scene) {
+        ui.cancelLoading();
+        win.__codexPrismEnginePanel?.disable();
+        toast(text('已应用壁纸','Wallpaper applied'));
+      } else if (media && pendingFile) ui.cancelLoading();
       if (media || activeTab==='wallpaper') render(true);
     },
     destroy() {
+      clearTimeout(importTimer);
       usage.forget();
       delete win.__codexPrismGlowUsage;
       clearTimeout(updateTimer); clearTimeout(iconTimer); clearTimeout(busyTimer); clearTimeout(toastTimer); cancelAnimationFrame(positionId);

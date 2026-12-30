@@ -275,13 +275,14 @@
       return btoa(parts.join(''));
     }
 
-    async function uploadMediaFile(file, sendHost) {
+    async function uploadMediaFile(file, sendHost, uploadId, active) {
+      if (!sendHost({type:'wallpaperIntent',id:uploadId})) throw new Error('offline');
       const { mime, kind, thumb } = await validateMediaFile(file);
       const ab = await file.arrayBuffer();
+      if (!active()) return;
       const b64 = arrayBufferToBase64(ab);
       const chunkSize = 200_000;
       const totalChunks = Math.ceil(b64.length / chunkSize);
-      const uploadId = `wp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       if (!sendHost({
         type: 'wallpaperStart',
