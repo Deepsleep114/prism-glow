@@ -72,21 +72,66 @@ const html = `<!doctype html><html data-theme="dark" lang="zh-CN"><style>
     </div></div></div>
   </div></main></div></div></html>`;
 
-async function fixture(t, settings={}, markup=html, compile=compileRuntimeBundle) {
+async function fixture(t, settings={}, markup=html, compile=compileRuntimeBundle, pathname='/index.html') {
   const page = await browser.newPage({viewport:{width:1920,height:1032}});
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   t.after(async () => { await page.close(); assert.deepEqual(errors,[]); });
   await page.setContent(markup);
   const { script } = compile({ motionLevel:'ultra', mascot:{enabled:false}, ...settings });
-  await page.evaluate(source => {
+  await page.evaluate(({ source, pathname }) => {
     window.__codexPrismHostCall = () => {};
     // Supply a synthetic renderer location to the unmodified production script.
-    Function('location', source)({ protocol:'app:',host:'-',pathname:'/index.html',search:'' });
-  }, script);
+    Function('location', source)({ protocol:'app:',host:'-',pathname,search:'' });
+  }, { source:script, pathname });
   await page.waitForSelector('#codex-prism-dock-host',{state:'attached',timeout:3000});
   return page;
 }
+
+test('a manual window check can recover without reloading the wallpaper or sending data', async t => {
+  const markup = html.replace('<header data-app-shell-titlebar>', '<header data-app-shell-titlebar="true" data-app-shell-application-menu-bar="true">');
+  const page = await fixture(t, { language: 'zh-CN', wallpaper: { enabled: true, scene: 'aurora' } }, markup);
+  page.setDefaultTimeout(4000);
+  await page.keyboard.press('Alt+Shift+p');
+  await page.locator('[data-tab=system]').click();
+  const check = page.getByRole('button', { name: '检查当前窗口', exact: true });
+  const result = page.locator('.window-check [role=status]');
+  await page.evaluate(() => {
+    window.originalWallpaper = document.getElementById('codex-prism-wallpaper-layer');
+    window.checkCalls = 0;
+    window.__codexPrismHostCall = () => { window.checkCalls++; };
+  });
+  await check.click();
+  assert.match(await result.innerText(), /主窗口.*正常/);
+  await page.evaluate(() => {
+    window.composer = document.querySelector('[data-composer-surface-variant]');
+    window.composer.removeAttribute('data-composer-surface-variant');
+  });
+  await check.click();
+  assert.match(await result.innerText(), /主窗口.*输入区/);
+  await page.evaluate(() => window.composer.setAttribute('data-composer-surface-variant', 'default'));
+  await check.click();
+  assert.match(await result.innerText(), /主窗口.*正常/);
+  assert.deepEqual(await page.evaluate(() => [
+    window.checkCalls, !!window.originalWallpaper && window.originalWallpaper === document.getElementById('codex-prism-wallpaper-layer'),
+  ]), [0, true]);
+});
+
+test('a detached window can wait for its own chat without a menu bar', async t => {
+  const markup = html.replace(' data-app-shell-page-surface="true"', '')
+    .replace('<header data-app-shell-titlebar>', '<header data-app-shell-titlebar="true">');
+  const page = await fixture(t, { language: 'en', dockWidth: 380 }, markup, compileRuntimeBundle, '/detached-window.html');
+  page.setDefaultTimeout(4000);
+  await page.keyboard.press('Alt+Shift+p');
+  await page.locator('[data-tab=system]').click();
+  const check = page.getByRole('button', { name: 'Check this window', exact: true });
+  const result = page.locator('.window-check [role=status]');
+  await check.click();
+  assert.match(await result.innerText(), /Detached window.*ready/i);
+  await page.evaluate(() => document.getElementById('root').replaceChildren());
+  await check.click();
+  assert.match(await result.innerText(), /Detached window.*not ready/i);
+});
 
 test('Glow preserves upstream credits, drops payment codes and uses full local upgrades',async t=>{
   const page=await fixture(t,{language:'zh-CN',dockWidth:380});
@@ -99,6 +144,14 @@ test('Glow preserves upstream credits, drops payment codes and uses full local u
   const project=page.getByRole('link',{name:'项目主页'});
   assert.equal(await project.getAttribute('rel'),'noopener noreferrer');
   assert.equal(await project.getAttribute('href'),'https://github.com/Deepsleep114/prism-glow');
+  assert.ok(await project.evaluate(link => {
+    const range = document.createRange();
+    range.selectNodeContents(link.lastChild);
+    return range.getClientRects().length === 1 && link.scrollWidth <= link.clientWidth + 1;
+  }));
+  assert.doesNotMatch(text, /调试端口仍然开放/);
+  await hostPatch(page, { enabled: false, dockWidth: 380 });
+  assert.match(await page.locator('.dock-main').innerText(), /调试端口仍然开放/);
 });
 
 test('Prism Spectrum goes from an offline poster to the actual looping MP4 and back to a landscape',async t=>{

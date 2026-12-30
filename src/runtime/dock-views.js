@@ -67,7 +67,7 @@ function toggle(label,on,run,help='') {
 }
 function prismSwitch(label) {
   return toggle(label,config.enabled,v=>patchConfig({enabled:v}),
-    text('总开关。关闭后恢复 Codex 原界面，保留你的 Prism 设置。','Turn off Prism to restore the native interface and keep your preferences.'));
+    text('关闭后恢复 Codex 原界面，保留设置。本机调试端口仍然开放。','Restore the native interface and keep your settings. Local debugging stays on.'));
 }
 function segments(label,pairs,current,pick,cls='') {
   const bar = el('div','segments '+cls);
@@ -612,13 +612,43 @@ function shortcutCard(ui) {
   group.append(heading(title,fix),detail);
   return group;
 }
+function windowCheckCard() {
+  const detached = location.pathname === '/detached-window.html';
+  const role = detached ? text('分离窗口', 'Detached window') : text('主窗口', 'Main window');
+  const result = note(text('只检查当前窗口的界面结构，不读取对话。', 'Check this window’s layout without reading chat content.'));
+  result.setAttribute('role', 'status');
+  const check = button('chip', text('检查当前窗口', 'Check this window'), () => {
+    const { structureStatus, affectedFeatures } = inspectWindowStructure(doc, detached);
+    if (structureStatus === 'pending') {
+      result.textContent = role + text('的页面尚未就绪。请打开对话，加载完成后再试。', ' is not ready yet. Open a chat and try again once it loads.');
+    } else if (structureStatus === 'missing') {
+      const names = { shell: ['界面框架', 'app frame'], titlebar: ['标题栏', 'title bar'], composer: ['输入区', 'composer'] };
+      const parts = new Intl.ListFormat(text('zh-CN', 'en')).format(affectedFeatures.map(key => text(...names[key])));
+      result.textContent = role + text(
+        '未找到' + parts + '。请打开对话后重试。其他窗口不受影响。',
+        ' is missing the ' + parts + '. Open a chat and try again. Other windows are unaffected.'
+      );
+    } else {
+      result.textContent = role + text('的界面结构正常。', ' layout is ready.');
+    }
+  }, icon('check', 14), text('检查', 'Check'));
+  const group = card(heading(text('窗口兼容性', 'Compatibility'), check), result);
+  group.classList.add('window-check');
+  return group;
+}
 function systemView(ui) {
   const title=text('启用 Wallpaper Codex Engine','Enable Wallpaper Codex Engine');
   const lang=text('界面语言','Language');
   return [
     card(line(title,prismSwitch(title)),
+      !config.enabled && note(text(
+        '关闭美化后，本机调试端口仍然开放。要结束调试，请保存工作，从托盘退出，再用普通 Codex 入口启动。',
+        'Local debugging stays on when effects are off. To end it, save your work, quit from the system tray, then use the regular Codex shortcut.'
+      )),
       line(lang,segments(lang,[['auto',text('自动','Auto')],['zh-CN','中文'],['en','EN']],config.language,v=>patchConfig({language:v}))),
       line(text('面板宽度','Dock width'),button('chip',config.dockWidth+' px',()=>patchConfig({dockWidth:424}),config.dockWidth+' px',icon('reload',13)))),
+    // Older UI hosts do not supply the shared structural check.
+    ...(typeof inspectWindowStructure === 'function' ? [windowCheckCard()] : []),
     ...(ui.update.iconRepair === 'unsupported' ? [] : [shortcutCard(ui)]),
     projectCard(),
     card(heading(text('显示页签','Visible tabs')),...tabInfo().slice(0,-1).map(([id,label])=>line(label,toggle(label,!config.hiddenTabs.includes(id),v=>ui.hide(id,!v),text('在面板右侧显示这个页签。隐藏后可在这里恢复。','Show this tab on the right. You can restore hidden tabs here.')))),

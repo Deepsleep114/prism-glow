@@ -241,14 +241,50 @@ test('layout diagnostics include detached windows and tolerate a closing window'
   t.mock.method(CdpSession.prototype,'connect',async()=>{});
   t.mock.method(CdpSession.prototype,'evaluate',async function(){
     if(this.wsUrl.endsWith('C'))throw Error('private');
-    return {required:{composerEditable:1},layout:{issues:this.wsUrl.endsWith('B')?['sidebarBlur']:[]}};
+    return {required:{composerEditable:1}, missingRequired:[], structureStatus:'ready', affectedFeatures:[],
+      layout:{issues:this.wsUrl.endsWith('B')?['sidebarBlur']:[]}};
   });
   const result=await probeCodexCompat({port:45001});
   assert.equal(result.ok,false);
   assert.equal(result.pageId,'A');
+  assert.equal(result.primaryOk,true);
+  assert.deepEqual(result.windows.map(w=>w.windowRole),['main','detached','detached']);
+  assert.deepEqual(result.windows.map(w=>w.state),['ready','layout','unavailable']);
   assert.deepEqual(result.windows.map(w=>w.ok),[true,false,false]);
   assert.deepEqual(result.windows[1].layout.issues,['sidebarBlur']);
   assert.doesNotMatch(JSON.stringify(result),/private|ws:\/\//);
+});
+test('window checks distinguish loading, missing input and detached-only differences', async t => {
+  const pages = ['main', 'loading', 'chat', 'empty'].map(id => ({
+    id, type: 'page', title: 'private title',
+    url: id === 'main' ? 'app://-/index.html' : 'app://-/detached-window.html',
+    webSocketDebuggerUrl: 'ws://127.0.0.1:45001/devtools/page/' + id,
+  }));
+  mockFetch(t, async () => Response.json(pages));
+  t.mock.method(CdpSession.prototype, 'connect', async () => {});
+  t.mock.method(CdpSession.prototype, 'evaluate', async function (expr) {
+    const id = this.wsUrl.split('/').at(-1);
+    const document = {
+      readyState: 'complete',
+      documentElement: { dataset: {}, getAttribute: () => null },
+      getElementById: key => key === 'root' ? { firstElementChild: id === 'loading' ? null : {} } : null,
+      querySelectorAll(selector) {
+        if (selector.startsWith('#root') || id === 'loading') return [];
+        if (id !== 'main' && /application-menu-bar|page-surface/.test(selector)) return [];
+        if (id === 'empty' && selector.includes('composer')) return [];
+        return [{ get textContent() { throw Error('private text'); } }];
+      },
+    };
+    return JSON.parse(JSON.stringify(vm.runInNewContext(expr, { document, window: {} })));
+  });
+  const result = await probeCodexCompat({ port: 45001 });
+  assert.equal(result.ok, false);
+  assert.equal(result.primaryOk, true);
+  assert.deepEqual(result.windows.map(w => w.state), ['ready', 'pending', 'ready', 'missing']);
+  assert.deepEqual(result.windows.map(w => w.affectedFeatures), [[], [], [], ['composer']]);
+  assert.deepEqual(result.windows[2].missingRequired, []);
+  assert.deepEqual(result.windows[3].missingRequired, ['composerVariant', 'composerEditable']);
+  assert.doesNotMatch(JSON.stringify(result), /private|ws:\/\//);
 });
 test('native theme export uses all four actual surface, ink and accent colors', () => {
   const nativeTheme = vm.runInNewContext(files['native-theme.js'] + '\nnativeTheme');

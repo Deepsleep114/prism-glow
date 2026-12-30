@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · 2026-12-14
  * Keep the port scoped to one closure. The previous build must dispose before
@@ -5,6 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Script } from 'node:vm';
+import { inspectWindowStructure } from './window-check.mjs';
 import { SPECTRUM, readSpectrumAsset, spectrumPoster } from '../config/spectrum.mjs';
 import { createDefaultConfig, normalizeConfig, SCENES, HABITATS, MAX_LIBRARY } from '../config/schema.mjs';
 
@@ -64,6 +66,7 @@ export function compileRuntimeBundle(initialConfig = createDefaultConfig(), upda
       const STYLE_CSS = ${JSON.stringify(styles.map(part).join('\n'))};
       const DOCK_CSS = ${JSON.stringify(dock.map(part).join('\n'))};
       const catalogs = ${data};
+      const inspectWindowStructure = ${inspectWindowStructure.toString()};
       const initial = __CONFIG__;
       ${scripts.map(part).join('\n;\n')}
     })()`;

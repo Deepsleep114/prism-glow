@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /**
  * Codex Prism — Read-Only Live DOM & CSS Contract Probe for OpenAI Codex Desktop
  * Performs zero DOM mutations and collects zero user chat/credential text.
@@ -7,15 +8,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CdpSession, listEligiblePages } from '../cdp/transport.mjs';
 import { discoverActiveCodexEndpoint } from '../platform/codex-env.mjs';
-
-const REQUIRED_SELECTORS = Object.freeze({
-  appShellFrame: '[data-app-shell-frame]',
-  appShellSurface: '[data-app-shell-page-surface="true"]',
-  appMenuBar: '[data-app-shell-application-menu-bar="true"]',
-  appTitlebar: '[data-app-shell-titlebar="true"]',
-  composerVariant: '[data-composer-surface-variant]',
-  composerEditable: '[data-composer-surface-variant] :is(.ProseMirror, [contenteditable="true"], textarea)',
-});
+import { inspectWindowStructure } from '../runtime/window-check.mjs';
 
 const OPTIONAL_SELECTORS = Object.freeze({
   userBubble: '.bg-user-message, [class*="_compactMessageBubble_"], [class*="_accentedBubble_"]',
@@ -69,14 +62,21 @@ export async function probeCodexCompat({ port = null } = {}) {
     return { ok: false, error: 'no_eligible_codex_page', port: targetPort };
   }
 
-  const windows=await Promise.all(pages.map(page=>inspectPage(page,targetPort)
-    .catch(()=>({ok:false,pageId:page.id,error:'window_unavailable'}))));
+  const windows = await Promise.all(pages.map(async page => {
+    const detached = new URL(page.url).pathname === '/detached-window.html';
+    const windowRole = detached ? 'detached' : 'main';
+    try {
+      return { windowRole, ...await inspectPage(page, targetPort, detached) };
+    } catch {
+      return { ok: false, pageId: page.id, windowRole, state: 'unavailable', error: 'window_unavailable' };
+    }
+  }));
   // Keep the primary fields for CLI clients, but fail if any window fails.
-  const primary=windows.find((w,i)=>pages[i].url.startsWith('app://-/index.html')) || windows[0];
-  return {...primary,port:targetPort,ok:windows.every(w=>w.ok),windows};
+  const primary = windows.find(w => w.windowRole === 'main') || windows[0];
+  return { ...primary, port: targetPort, primaryOk: primary.ok, ok: windows.every(w => w.ok), windows };
 }
 
-async function inspectPage(page,targetPort) {
+async function inspectPage(page,targetPort,detached) {
   const session = new CdpSession(page.webSocketDebuggerUrl, targetPort);
   try {
     await session.connect();
@@ -93,17 +93,17 @@ async function inspectPage(page,targetPort) {
         windowType: document.documentElement.getAttribute('data-codex-window-type'),
         prismVersion: window.__codexPrismVersion || null,
         layout: (${inspectPrismLayout.toString()})(),
-        required: check(${JSON.stringify(REQUIRED_SELECTORS)}),
+        ...(${inspectWindowStructure.toString()})(document, ${detached}),
         optional: check(${JSON.stringify(OPTIONAL_SELECTORS)}),
       };
     })()`;
     const res = await session.evaluate(expr);
-    const detached=page.url.startsWith('app://-/detached-window.html');
-    const missingRequired = Object.entries(res.required)
-      .filter(([key,cnt]) => cnt <= 0 && !(detached && ['appMenuBar','appShellSurface'].includes(key)))
-      .map(([k]) => k);
+    const state = res.structureStatus === 'ready' && res.layout.issues.length
+      ? 'layout' : res.structureStatus;
     return {
-      ok: missingRequired.length === 0 && res.layout.issues.length === 0,
+      ok: state === 'ready',
+      state,
+      affectedFeatures: res.affectedFeatures,
       port: targetPort,
       pageId: page.id,
       theme: res.theme,
@@ -112,7 +112,7 @@ async function inspectPage(page,targetPort) {
       layout: res.layout,
       required: res.required,
       optional: res.optional,
-      missingRequired,
+      missingRequired: res.missingRequired,
     };
   } finally {
     session.close();
