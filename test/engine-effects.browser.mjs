@@ -157,6 +157,28 @@ test('A missing save acknowledgement warns the user and a matching late receipt 
   assert.equal(await warning.isVisible(), true);
 });
 
+test('A replacement bridge replays an unacknowledged Off but never an old On or a saved Off', async t => {
+  const page = await panel(t, { kind: 'scene' });
+  const power = page.locator('#prism-wallpaper-engine [role=switch]').first();
+  const reconnect = () => page.evaluate('(' + controls.toString() + ')({},[])');
+  await page.clock.install();
+  await page.locator('[data-mode=eco]').click();
+  assert.equal(await reconnect(), false);
+  assert.equal(await page.evaluate(() => window.saved.length), 1);
+  await power.click(); // No listener acknowledges this first Off.
+  await page.clock.fastForward(6500);
+  assert.equal(await reconnect(), false);
+  const records = await page.evaluate(() => window.saved);
+  assert.deepEqual(records.map(record => record.on), [true, false, false]);
+  assert.equal(records[2].revision, records[1].revision);
+  assert.notEqual(records[2].saveId, records[1].saveId);
+  await page.evaluate(id => window.__codexPrismEnginePanel.saveResult(id, true), records[2].saveId);
+  assert.equal(await reconnect(), false);
+  assert.equal(await page.evaluate(() => window.saved.length), 3);
+  assert.equal(await power.getAttribute('aria-checked'), 'false');
+  assert.equal(await page.getByRole('alert').isVisible(), false);
+});
+
 test('A refreshed card replaces obsolete fields only for the current selection', async t => {
   const page = await panel(t, { kind: 'video', web: true, webEngine: true, rain: true });
   const fresh = { id: '1', kind: 'image', title: 'Updated', audio: false };

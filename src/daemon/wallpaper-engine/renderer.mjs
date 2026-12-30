@@ -602,7 +602,12 @@ export function mount(eco, rev, width=1280, height=720, fps=24) {
 }
 
 export function controls(initial, items, defaults = {resolution:0,fps:60,rain:true,amount:50,size:100,refraction:100}) {
-  if (window.__codexPrismEnginePanel || window.__codexPrismEngineMedia) return false;
+  if (window.__codexPrismEnginePanel || window.__codexPrismEngineMedia) {
+    // The bridge may have been absent when the user clicked Off. The new
+    // connection gets one opportunity to save that action before takeover.
+    window.__codexPrismEnginePanel?.retryOff?.();
+    return false;
+  }
   const preferred = initial.uid;
   const hq = { ...defaults, ...initial.hq };
   let customized = !!initial.hq, handoff = false, asking = false;
@@ -991,6 +996,9 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
     sourceVersion:'1.0.1',
     dispose,
     saveResult,
+    retryOff() {
+      if (!on && (pendingSave || !saveWarning.hidden)) save();
+    },
     endHandoff(rev) {
       if (revision !== rev || !handoff) return false;
       handoff = asking = false;

@@ -154,6 +154,73 @@ test('A reconnect waits out an old panel without rescanning every poll, then att
   assert.deepEqual(logs.closed, ['mock/1']);
 });
 
+test('Off on a surviving panel is saved even while the disconnected owner is winding down', async t => {
+  const { root, entry, logs, options, advance } = fixture(t);
+  entry.session.wsUrl = 'mock/main';
+  const next = { ready: true, session: { ...entry.session } };
+  const foreign = { ready: true, session: { ...entry.session, wsUrl: 'mock/other' } };
+  const engine = createEngine(root, options);
+  const off = { ...base, revision: 1, on: false, saveId: 'a'.repeat(32) };
+  let release, signal;
+  const held = new Promise(resolve => { release = resolve; });
+  const waiting = new Promise(resolve => { signal = resolve; });
+  logs.onSleep = () => { signal(); return held; };
+  const task = engine.attach(entry);
+  try {
+    await waiting;
+    assert.equal(engine.save(next, off), false); // Original socket still owns playback.
+    entry.session.closed = true;
+    engine.attach(next);
+    assert.equal(engine.save(entry, off), false);
+    assert.equal(engine.save(foreign, off), false);
+    assert.equal(engine.save(next, off), true);
+    assert.ok(logs.calls.some(code => code.includes('saveResult') && code.includes(off.saveId + '",true')));
+    assert.equal(restoreRequested(root), false);
+  } finally {
+    release();
+    await task;
+  }
+  advance(20000);
+  assert.equal(engine.save(next, base), false); // Older revision cannot undo Off.
+  await engine.attach(next);
+  assert.equal(logs.scans, 1);
+  assert.equal(logs.captures.length, 1);
+  assert.deepEqual(logs.closed, ['mock/1']);
+});
+
+test('A panel awaiting takeover accepts Off, reports failed saves, and can opt back in', async t => {
+  const { root, entry, logs, options, advance } = fixture(t);
+  entry.session.wsUrl = 'mock/main';
+  const engine = createEngine(root, options);
+  logs.occupied = true;
+  await engine.attach(entry);
+  advance(2500);
+  await engine.attach(entry);
+  const off = { ...base, revision: 2, on: false, saveId: 'b'.repeat(32) };
+  const rename = fs.renameSync;
+  fs.renameSync = () => { throw Error('busy'); };
+  try { assert.equal(engine.save(entry, off), false); }
+  finally { fs.renameSync = rename; }
+  assert.ok(logs.calls.some(code => code.includes('saveResult') && code.includes(off.saveId + '",false')));
+  assert.equal(restoreRequested(root), true);
+  advance(2500);
+  await engine.attach(entry);
+  assert.equal(logs.scans, 1);
+  assert.equal(engine.save(entry, { ...off, saveId: 'c'.repeat(32) }), true);
+  assert.equal(restoreRequested(root), false);
+  assert.equal(engine.save(entry, base), false);
+  assert.equal(engine.save({ ready: true, session: { ...entry.session, wsUrl: 'mock/other' } }, { ...base, revision: 3 }), false);
+  logs.occupied = false;
+  advance(2500);
+  logs.onSleep = () => { entry.ready = false; };
+  await engine.attach(entry);
+  assert.equal(logs.captures.length, 0);
+  assert.equal(engine.save(entry, { ...base, revision: 3 }), true);
+  await engine.attach(entry);
+  assert.equal(logs.scans, 2);
+  assert.equal(logs.captures.length, 1);
+});
+
 test('An occupied panel cannot cause an endless chain of discovery calls', async t => {
   const { root, entry, logs, options, advance } = fixture(t);
   const engine = createEngine(root, options);

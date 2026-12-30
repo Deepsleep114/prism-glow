@@ -72,12 +72,13 @@ export function createEngine(
     captureScene = capture, sleep = wait,
   } = {},
 ) {
-  let owner,
+  let owner, pendingPanel,
     absent = false,
     suppressRestore = false;
   const seen = new WeakSet();
   const conflicts = new WeakMap();
   async function stop() {
+    pendingPanel = undefined;
     const old = owner;
     if (!old) return;
     old.stopped = true;
@@ -102,6 +103,18 @@ export function createEngine(
       .catch(() => {})
       .finally(() => {
         if (!task.stopped && task.empty) absent = true;
+        // A surviving panel can still send edits via the replacement socket
+        // before its heartbeat expires. Keep only its validated preferences
+        // and target identity, not the closed session or its media catalog.
+        if (task.mounted) pendingPanel = undefined;
+        if (!task.stopped && task.items && (task.occupied || (task.mounted && entry.session.closed))) {
+          const target = entry.session.wsUrl;
+          pendingPanel = {
+            target, until: Date.now() + 35000,
+            revision: task.revision ?? (pendingPanel?.target === target ? pendingPanel?.revision : undefined),
+            store: preferenceStore(root, task.items.map(({ id, audio }) => ({ id, audio }))),
+          };
+        }
         // A disconnected renderer may keep its panel for 15–18 s. Probe
         // availability on the normal daemon poll, without repeated disk scans.
         if (task.occupied && !task.stopped && (conflict?.attempts || 0) < 12) {
@@ -116,17 +129,26 @@ export function createEngine(
     return task.done;
   }
   function save(entry, msg) {
-    if (owner?.entry !== entry || owner.stopped) return false;
+    if (!entry?.ready || entry.session.closed || owner?.stopped) return false;
+    const target = entry.session.wsUrl;
+    // A different live window cannot take over the active player's settings.
+    if (owner && owner.entry !== entry &&
+        (!owner.entry.session.closed || owner.entry.session.wsUrl !== target)) return false;
+    const pending = pendingPanel && pendingPanel.target === target && pendingPanel.until > Date.now();
+    const settings = !owner?.mounted && pending ? pendingPanel : owner;
+    if (!settings) return false;
     const sequenced = Number.isSafeInteger(msg?.revision) && msg.revision >= 0;
-    if (sequenced && msg.revision < owner.revision) return false;
-    if (sequenced) owner.revision = msg.revision;
+    if (sequenced && msg.revision < settings.revision) return false;
+    if (sequenced) settings.revision = msg.revision;
     let saved = false;
     try {
-      saved = owner.store?.save(msg) === true;
+      saved = settings.store?.save(msg) === true;
     } catch {}
     // An unsuccessful off switch must not restart a wallpaper on reconnect.
     if (saved) suppressRestore = false;
     else if (msg?.on === false) suppressRestore = true;
+    if (owner && !owner.mounted) owner.suppressRestore = suppressRestore;
+    if (saved && msg.on && settings === pendingPanel) seen.delete(entry);
     const id = msg?.saveId;
     if (typeof id === 'string' && /^[a-f0-9-]{32,36}$/i.test(id) && !entry.session.closed) {
       entry.session.evaluate('window.__codexPrismEnginePanel?.saveResult?.(' +
@@ -144,7 +166,7 @@ async function run(task, root, scan) {
     return;
   }
   if (!running()) return;
-  const all = (await scan(root, task.abort.signal).catch(() => [])).slice();
+  const all = (task.items = (await scan(root, task.abort.signal).catch(() => [])).slice());
   if (!running()) return;
   if (!all.length) {
     task.empty = true;
