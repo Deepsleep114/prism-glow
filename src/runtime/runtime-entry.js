@@ -96,6 +96,14 @@ function viewPreferences() {
     try { win.localStorage.removeItem(usageKey); } catch {}
   }
   let saved=read(), pending=readSwitches(), host=initial;
+  let migration;
+  function migrated(id) {
+    if (id!==migration?.id) return;
+    if (migration.view && saved===migration.view) clear();
+    if (migration.switches && pending===migration.switches) clearSwitches();
+    if (migration.ring!==null && pendingRing===migration.ring) clearRing();
+    migration=null;
+  }
   const usage=()=>pending || {
     contextCapsule:host.contextCapsule!==false,cacheHitRate:host.cacheHitRate!==false,
     outputTps:host.outputTps!==false,cacheScope:host.cacheScope==='request'?'request':'session'
@@ -147,6 +155,11 @@ function viewPreferences() {
       // After installing the full build, carry over the hot UI choices on
       // the first explicit save. No writes during startup or host sync.
       const out=saved ? merge(patch,select(config)) : patch;
+      if (receipts && (saved || migrate || migrateRing)) {
+        migration={id:lastWrite+1,view:saved,switches:migrate,ring:migrateRing?pendingRing:null};
+        if(!sendHost({type:'patchConfig',patch:out,migration:true})) dock.offline();
+        return;
+      }
       if(!sendHost({type:'patchConfig',patch:out}))return dock.offline();
       if(saved)clear();
       if(migrate)clearSwitches();
@@ -195,7 +208,7 @@ function viewPreferences() {
     }
     applyAll();
   });
-  return {receive,save,reset,resetDone};
+  return {receive,save,reset,resetDone,migrated};
 }
 const preferences=viewPreferences();
 config=preferences.receive(initial);
@@ -250,7 +263,7 @@ function dispose() {
   for (const name of de?.getAttributeNames() || []) if (name.startsWith('data-codex-prism-')) de.removeAttribute(name);
   for (const name of [...(de?.style || [])]) if (name.startsWith('--codex-prism-')) de.style.removeProperty(name);
   for (const key of ['Version', 'Instance', 'StateRevision', 'Dispose', 'ApplyHostState', 'IncomingMedia',
-    'MediaError', 'ImportDone', 'UpdateState', 'SaveError', 'ResetDone']) {
+    'MediaError', 'ImportDone', 'UpdateState', 'SaveError', 'ResetDone', 'Migrated']) {
     delete win['__codexPrism' + key];
   }
 }
@@ -281,9 +294,10 @@ function boot() {
     win.__codexPrismApplyHostState = (next, includesMedia, engineSupport=false) => {
       if (disposed || !next) return false;
       dock.engineSupport=engineSupport===true;
-      const { _revision, _thumbs, _ack, _readError, ...settings } = next;
+      const { _revision, _thumbs, _ack, _readError, _mount, ...settings } = next;
       receipts=Number.isSafeInteger(_ack);
-      if (_ack && _ack < lastWrite) {
+      if (_mount) lastWrite=0;
+      if (receipts && _ack < lastWrite) {
         if (includesMedia) delete win.__codexPrismIncomingMedia;
         return 'superseded';
       }
@@ -313,8 +327,10 @@ function boot() {
     win.__codexPrismMediaError = dock.mediaError;
     win.__codexPrismImportDone = dock.importDone;
     win.__codexPrismResetDone = preferences.resetDone;
-    win.__codexPrismSaveError = (id,media) => {
-      if (id && id!==lastWrite) return;
+    win.__codexPrismMigrated = preferences.migrated;
+    win.__codexPrismSaveError = (id,media,incomplete) => {
+      if (incomplete) return dock.toast(text('已移出图库，部分文件仍在磁盘上','Removed from the gallery. Some files remain on disk.'));
+      if (id && id!==lastWrite && !dock.waitingFor(id)) return;
       dock.mediaError(media?'unavailable':'settings');
     };
     win.__codexPrismUpdateState = dock.updateState;

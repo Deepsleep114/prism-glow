@@ -24,7 +24,7 @@
     "doctor": "node bin/codex-prism.mjs doctor",
     "probe": "node bin/codex-prism.mjs probe",
     "test": "node --test test/*.test.mjs",
-    "test:renderer": "node --test test/renderer.browser.mjs",
+    "test:renderer": "node --test --test-concurrency=1 test/renderer.browser.mjs test/engine-effects.browser.mjs",
     "test:gates": "node src/tools/privacy-gate.mjs"
   },
   "keywords": [

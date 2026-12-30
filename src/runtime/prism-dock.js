@@ -9,7 +9,7 @@ function mountPrismDock() {
   host.id = 'codex-prism-dock-host';
   const shadow = host.attachShadow({mode:'open'});
   let open = false, activeTab = 'appearance', previous, titlebar;
-  let importing = '', pendingFile = '', importTimer, updateTimer, iconTimer;
+  let importing = '', pendingFile = '', pendingRequest = 0, importTimer, updateTimer, iconTimer;
   let toastTimer, busyTimer, confirmNode, dragging, lastRender, lastWidth, positionId;
   const views = {appearance:appearanceView,wallpaper:wallpaperView,motion:motionView,mascot:mascotView,usage:()=>usage.view(),system:systemView};
   const opener = button('trigger','Wallpaper Codex Engine',()=>setOpen(!open),mark());
@@ -44,9 +44,11 @@ function mountPrismDock() {
     cancelLoading() {
       clearTimeout(busyTimer);
       pendingFile='';
+      pendingRequest=0;
     },
     loading(key) {
       pendingFile=key;
+      pendingRequest=receipts ? lastWrite+1 : 0;
       clearTimeout(busyTimer);
       busyTimer=setTimeout(()=>mediaError('failed'),35000);
       render();
@@ -376,6 +378,7 @@ function mountPrismDock() {
   syncPosition();
   return {
     apply, updateState, toast, schedulePosition, offline:()=>mediaError('offline'),mediaError,
+    waitingFor(id) { return id===pendingRequest; },
     importDone(id,activated) {
       if (!id || id!==importing) return;
       clearTimeout(importTimer);

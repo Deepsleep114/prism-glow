@@ -47,7 +47,7 @@ export function configSync(homeDir, sessions, stopped) {
       }
       if (session.closed || stopped()) return;
       const libraryKey = cfg.wallpaper.library.map(x=>x.file).join('|');
-      const payload = {...cfg,_revision:rev,_ack:ack,_readError:unavailable};
+      const payload = {...cfg,_revision:rev,_ack:ack,_readError:unavailable,_mount:entry.mounting===true};
       if (forceMedia || entry.libraryKey !== libraryKey) payload._thumbs = readPreviews(cfg.wallpaper,homeDir);
       const applied = await session.evaluate(
         'window.__codexPrismApplyHostState && window.__codexPrismApplyHostState('+
@@ -119,7 +119,10 @@ export function configSync(homeDir, sessions, stopped) {
         const {wallpaper:now} = readConfig(homeDir);
         if (now.file !== candidate.file || now.scene || !now.enabled) return;
         const {file,name,mime,kind,scene,recent,enabled} = previous;
-        const restored = updateConfigPatch({wallpaper:{file,name,mime,kind,scene,recent,enabled}},homeDir);
+        const indexed = !file || file===SPECTRUM.file || now.library.some(item=>item.file===file);
+        const prior = indexed ? {file,name,mime,kind,scene,recent,enabled}
+          : {file:'',name:'',mime:'',scene,recent,enabled:enabled && Boolean(scene)};
+        const restored = updateConfigPatch({wallpaper:prior},homeDir);
         void broadcast(restored);
         saveError(entry,requestId,Error('Wallpaper unavailable'),true);
       } catch (error) { saveError(entry,requestId,error,true); }
@@ -133,7 +136,9 @@ export function configSync(homeDir, sessions, stopped) {
     let media = false;
     try {
       if (type === 'wallpaperClear') {
-        const next = clearWallpaper(homeDir,msg.file);
+        let incomplete = false;
+        const next = clearWallpaper(homeDir,msg.file,()=>{incomplete=true;});
+        if (incomplete) entry.session.evaluate('window.__codexPrismSaveError?.('+requestId+', false, true)').catch(()=>{});
         if (current.cfg.wallpaper.file === msg.file) nextChoice();
         return broadcast(next);
       }
@@ -171,6 +176,9 @@ export function configSync(homeDir, sessions, stopped) {
         }
       }
       const next = updateConfigPatch(patch,homeDir);
+      if (msg.migration === true) {
+        entry.session.evaluate('window.__codexPrismMigrated?.('+requestId+')').catch(()=>{});
+      }
       if (change) nextChoice();
       return broadcast(next,change ? null : entry,selected);
     } catch (error) { saveError(entry,requestId,error,media); }

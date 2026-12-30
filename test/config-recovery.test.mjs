@@ -4,9 +4,53 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { readConfig, updateConfigPatch, saveWallpaperBuffer, ensureDataDirs, clearWallpaper } from '../src/config/store.mjs';
+import { readConfig, updateConfigPatch, saveWallpaperBuffer, ensureDataDirs, clearWallpaper, validateExistingConfig } from '../src/config/store.mjs';
 
 const photo = { name: 'sky.jpg', mime: 'image/jpeg', buffer: Buffer.from('sky'), thumb: '/9j/QQ==' };
+test('first-run preflight is read-only and partial writes never become the live config',t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'prism-new-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  assert.equal(validateExistingConfig(home),null);
+  assert.deepEqual(fs.readdirSync(home),[]);
+  const {configFile}=ensureDataDirs(home);
+  const write=fs.writeFileSync;
+  t.mock.method(fs,'writeFileSync',(name,bytes,options)=>{
+    if (String(name).includes('config.json')) {
+      write(name,bytes.slice(0,24),options);
+      throw Object.assign(Error('full'),{code:'ENOSPC'});
+    }
+    return write(name,bytes,options);
+  });
+  assert.throws(()=>readConfig(home),{code:'ENOSPC'});
+  assert.equal(fs.existsSync(configFile),false);
+  t.mock.restoreAll();
+  assert.equal(readConfig(home).language,'auto');
+  assert.deepEqual(validateExistingConfig(home),readConfig(home));
+  fs.writeFileSync(configFile,'{');
+  assert.throws(()=>validateExistingConfig(home),/glow-backups/);
+  assert.equal(fs.readFileSync(configFile,'utf8'),'{');
+});
+
+test('re-importing a damaged original repairs it, and an incomplete delete is reported', t=>{
+  const {home}=setup(t);
+  const {target,fileName}=saveWallpaperBuffer(photo,home);
+  for(const bytes of [Buffer.alloc(0),Buffer.from('sea')]){
+    fs.writeFileSync(target,bytes);
+    saveWallpaperBuffer(photo,home);
+    assert.deepEqual(fs.readFileSync(target),photo.buffer);
+  }
+  const unlink=fs.unlinkSync;
+  let failures=0;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(f===target) throw Object.assign(Error('denied'),{code:'EACCES'});
+    return unlink(f);
+  });
+  const cleared=clearWallpaper(home,fileName,()=>failures++);
+  t.mock.restoreAll();
+  assert.equal(failures,1);
+  assert.equal(cleared.wallpaper.library.length,0);
+  assert.ok(fs.existsSync(target));
+});
 function setup(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-store-'));
   t.after(() => fs.rmSync(home, {recursive:true, force:true}));

@@ -2691,6 +2691,7 @@ test('a stale save rejection cannot undo a newer edit',async t=>{
   await box.click();
   const ids=await p.evaluate(()=>sent.filter(x=>x.type==='patchConfig').map(x=>x.requestId));
   assert.deepEqual(ids,[1,2]);
+  assert.equal(await p.evaluate(cfg=>window.__codexPrismApplyHostState({...cfg,_ack:0,highRefresh:false},false),cfg),'superseded');
   assert.equal(await p.evaluate(cfg=>{
     window.__codexPrismSaveError(1,false);
     return window.__codexPrismApplyHostState({...cfg,_ack:1,highRefresh:false},false);
@@ -2702,6 +2703,8 @@ test('a stale save rejection cannot undo a newer edit',async t=>{
   },cfg);
   assert.equal(await box.getAttribute('aria-checked'),'false');
   assert.match(await p.locator('.notice').innerText(),/保存失败/);
+  assert.equal(await p.evaluate(cfg=>window.__codexPrismApplyHostState({...cfg,_mount:true,_ack:0},false),cfg),true);
+  assert.equal(await box.getAttribute('aria-checked'),'true');
 });
 
 test('the dock persists each motion switch and previews stay local',async t=>{

@@ -37,7 +37,7 @@ async function main() {
   if (process.platform!=='win32' || Number(process.versions.node.split('.')[0])<22)
     throw Error('Requires Windows and Node.js 22+.');
   if (!['install','uninstall','--check'].includes(cmd)) throw Error('Expected install, uninstall or --check');
-  console.log('Prism Glow   v'+BASE_VERSION+'   /   Windows');
+  console.log('Wallpaper Codex Engine   v'+BASE_VERSION+'   /   Windows');
   if (cmd!=='uninstall') {
     if (installationPending()) {
       const warning=zh ? '上次安装中断，请在完整目录重新运行 Install.cmd。' :
@@ -80,7 +80,7 @@ async function main() {
   if (cmd==='install') {
     say('已安装。保存工作并从托盘完全退出 Codex，再从开始菜单打开 Codex (Prism)。',
       'Installed. Save work, quit Codex from the tray, then start Codex (Prism) from the Start menu.');
-    say('按 Alt + Shift + P 打开 Prism Glow。','Press Alt + Shift + P to open Prism Glow.');
+    say('按 Alt + Shift + P 打开 Wallpaper Codex Engine。','Press Alt + Shift + P to open Wallpaper Codex Engine.');
     if (res.startup?.task==='foreign' || res.startup?.run==='foreign') {
       say('已保留同名的外部登录启动项。','An unrelated sign-in entry with the same name was preserved.');
     }

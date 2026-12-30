@@ -156,11 +156,12 @@ async function pollDaemon(homeDir, instance) {
       const live=await entry.session.evaluate(WINDOW_STATUS);
       if(live!==bundle.version || stopping)throw Error('UI health check failed');
       entry.requestId = 0;
+      entry.mounting = true;
       await sync.push(entry,true);
       if(stopping || entry.session.closed)throw Error('Interrupted');
       entry.bundleVersion=bundle.version;
       await showUpdate(entry,localState());
-    } finally { entry.attaching=false; }
+    } finally { entry.mounting=false; entry.attaching=false; }
   }
 
   async function cleanupAndExit(reason) {
