@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · 2026-12-28 · Windows setup */
 import fs from 'node:fs';
 import os from 'node:os';

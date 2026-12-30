@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only. Fake scheduled tasks, Run values and installation folders. */
 import assert from 'node:assert/strict';
 import child from 'node:child_process';

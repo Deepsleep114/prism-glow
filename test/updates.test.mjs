@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Synthetic transport, ephemeral signing key and private test home. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

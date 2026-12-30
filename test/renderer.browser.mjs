@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-27 by XiGuaOhh. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-26 by jayjay9191. */
@@ -2646,7 +2647,11 @@ test('gallery waits for disk validation, ignores stale upload replies, and prese
   await page.getByRole('button',{name:'本地',exact:true}).click();
   await page.locator('button.preview[aria-label="不可用"]').click();
   assert.equal(await layer.getAttribute('data-source'),'aurora');
+  // A later unrelated edit should not swallow the missing file's receipt.
+  await page.locator('[data-tab=motion]').click();
+  await page.locator('[data-setting=highRefresh]').click();
   await flush();
+  await page.locator('[data-tab=wallpaper]').click();
   assert.ok(await upload.isEnabled());
   assert.equal(await layer.getAttribute('data-source'),'aurora');
   assert.match(await page.locator('.notice').innerText(),/无法读取/);

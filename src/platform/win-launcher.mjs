@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /**
  * Codex Prism — Windows Silent Entrypoints, Start Menu Shortcut & Scheduled Task Manager
  * Licensed under GPL-3.0-only

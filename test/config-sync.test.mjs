@@ -1,4 +1,4 @@
-/* Wallpaper Codex Engine · GPL-3.0-only */
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,7 +25,7 @@ async function fixture(t) {
       __codexPrismSaveError(...args){errors.push(args);},
       __codexPrismImportDone(...args){imports.push(args);},
     };
-    const entry={ready:true,session:{async evaluate(source){
+    const entry={ready:true,window,session:{async evaluate(source){
       if(entry.inspect) await entry.inspect(source);
       return vm.runInNewContext(source,{window});
     }},events,errors,imports};
@@ -103,10 +103,28 @@ test('neither a delayed poll nor a chunk in flight can restore an earlier select
   assert.ok(newer);
   await newer;
   assert.equal(state().wallpaper.scene,'aurora');
+  assert.equal(a.window.__codexPrismIncomingMedia,undefined);
   for(const {events} of [a,b]){
     assert.ok(events.length);
     assert.ok(events.every(({cfg})=>cfg.wallpaper.scene==='aurora'));
   }
+});
+
+test('an unrelated edit during transfer updates the payload without retransmitting media',async t=>{
+  const {sync,a,b,pick,state}=await fixture(t);
+  let newer, starts=0;
+  a.inspect=source=>{
+    if (source.includes('IncomingMedia = []')) starts++;
+    if(source.includes('IncomingMedia.push') && !newer) {
+      newer=sync.save(b,{type:'patchConfig',patch:{intensity:36}});
+    }
+  };
+  await sync.save(a,pick());
+  await newer;
+  assert.equal(starts,1);
+  assert.equal(state().intensity,36);
+  assert.ok(a.events.every(({cfg})=>cfg.intensity===36));
+  assert.ok(a.events.some(({media})=>media));
 });
 
 test('a missing file before selection or during transfer reports failure and retains the prior scene',async t=>{
@@ -124,6 +142,42 @@ test('a missing file before selection or during transfer reports failure and ret
     assert.equal(a.events.at(-1).cfg.wallpaper.scene,'moon');
     assert.ok(b.events.every(({cfg})=>cfg.wallpaper.scene==='moon'));
   }
+});
+
+test('denied gallery access never causes logging to mask the original error',async t=>{
+  const {sync,home}=await fixture(t);
+  const {wallpapersDir}=getPaths(home);
+  const stat=fs.lstatSync;
+  t.mock.method(fs,'lstatSync',(file,...args)=>{
+    if(file===wallpapersDir) throw Object.assign(Error('denied'),{code:'EACCES'});
+    return stat(file,...args);
+  });
+  assert.equal(sync.refresh().unavailable,true);
+  assert.equal(sync.config.language,'zh-CN');
+  t.mock.restoreAll();
+  assert.equal(sync.refresh().unavailable,false);
+});
+
+test('an earlier deleted image is not re-added when a new selection goes missing',async t=>{
+  const {sync,a,b,home,fileName,state}=await fixture(t);
+  const added=saveWallpaperBuffer({name:'B.jpg',mime:'image/jpeg',buffer:Buffer.from('next'),activate:false},home);
+  updateConfigPatch({wallpaper:{scene:''}},home);
+  sync.refresh();
+  await sync.push(a,true);
+  let removal;
+  a.inspect=source=>{
+    if (!removal && source.includes('IncomingMedia.push')) {
+      fs.unlinkSync(added.target);
+      removal=sync.save(b,{type:'wallpaperClear',file:fileName});
+    }
+  };
+  await sync.save(a,{type:'patchConfig',patch:{wallpaper:{enabled:true,file:added.fileName,scene:''}}});
+  await removal;
+  await a.sync;
+  const wp=state().wallpaper;
+  assert.equal(wp.file,'');
+  assert.equal(wp.enabled,false);
+  assert.ok(!wp.library.some(item=>item.file===fileName));
 });
 
 test('only a still-current upload may become active, including across windows and Workshop changes',async t=>{

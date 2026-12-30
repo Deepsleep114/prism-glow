@@ -1,4 +1,4 @@
-/* Wallpaper Codex Engine · GPL-3.0-only */
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

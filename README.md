@@ -21,7 +21,7 @@ Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Se
 Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.
 
 1. Download [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip). Extract the entire ZIP into a folder you plan to keep.
-2. Double-click **Install.cmd**, review the prompt, type **Y** and press Enter. The installer creates a Start menu shortcut and a sign-in task for your Windows account. No npm dependencies are required.
+2. Double-click **Install.cmd**, review the prompt, type **Y** and press Enter. The installer creates a Start menu shortcut and sets up automatic launch at sign-in for your Windows account. No npm dependencies are required.
 3. Save your work and quit Codex completely from the system tray. Launch **Codex (Prism)** from the Start menu.
 4. Press **Alt + Shift + P** to open the panel. Pin it to adjust settings while you chat. To switch the panel to English, choose **System → Language → EN**.
 
@@ -32,7 +32,7 @@ Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://
 <details>
 <summary>Check your setup or fix a missing panel</summary>
 
-Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build, bundled media and launcher state without installing. Setup stops if another program owns a shortcut with the same name. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
+Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build, bundled media, saved settings and launcher state without installing. Setup stops if another program owns a shortcut with the same name. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
 
 </details>
 

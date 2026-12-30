@@ -1,3 +1,4 @@
+# Wallpaper Codex Engine - GPL-3.0-only - Modified 2026-12-30.
 # Codex Prism - GPL-3.0-only. Shared by setup, the dock and the portable repair tool.
 param(
   [ValidateSet('Inspect','Install','Repair','Remove')][string]$Mode = 'Repair',

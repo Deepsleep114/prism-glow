@@ -1,3 +1,4 @@
+# Wallpaper Codex Engine - GPL-3.0-only - Modified 2026-12-30.
 # Codex Prism - GPL-3.0-only. Manage only startup entries that invoke this profile's daemon.
 param(
   [Parameter(Mandatory)][ValidateSet('Status','Install','Remove')][string]$Mode,

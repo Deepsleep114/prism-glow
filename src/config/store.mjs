@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /**
  * Codex Prism — Atomic Local Config & Wallpaper Storage (%USERPROFILE%\.codex-prism)
  * Licensed under GPL-3.0-only
@@ -254,10 +255,14 @@ export function readPreviews(wallpaper, homeDir = os.homedir()) {
   const result = Object.create(null);
   for (const { file } of wallpaper.library) {
     if (!/^active-wallpaper-[a-f0-9]+\.[a-z0-9]+$/.test(file)) continue;
-    const full = resolveWallpaperFilePath(file + '.preview', homeDir);
-    if (full && fs.existsSync(full) && fs.statSync(full).size <= 18000) {
-      result[file] = 'data:image/jpeg;base64,' + fs.readFileSync(full).toString('base64');
-    }
+    // A missing or locked preview must not prevent delivery of the settings.
+    try {
+      const full = resolveWallpaperFilePath(file + '.preview', homeDir);
+      const info = full && fs.statSync(full,{throwIfNoEntry:false});
+      if (info?.isFile() && info.size <= 18000) {
+        result[file] = 'data:image/jpeg;base64,' + fs.readFileSync(full).toString('base64');
+      }
+    } catch {}
   }
   return result;
 }

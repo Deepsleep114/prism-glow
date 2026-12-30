@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-29. */
 /**
  * Codex Prism — Open-Source Privacy, Security & GPL-3.0 Attribution Gate

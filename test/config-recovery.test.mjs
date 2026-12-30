@@ -1,4 +1,4 @@
-/* Wallpaper Codex Engine · GPL-3.0-only */
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

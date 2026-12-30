@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · One daemon per profile, including concurrent launches. */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';

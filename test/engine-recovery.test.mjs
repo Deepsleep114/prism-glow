@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Only temporary preference files and synthetic streams. No application or GPU required.
 import { test } from 'node:test';

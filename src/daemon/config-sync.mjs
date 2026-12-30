@@ -1,4 +1,4 @@
-/* Wallpaper Codex Engine · GPL-3.0-only */
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 import crypto from 'node:crypto';
 import { createDefaultConfig } from '../config/schema.mjs';
 import { appendLog, clearWallpaper, readConfig, readPreviews, updateConfigPatch, writeConfig } from '../config/store.mjs';
@@ -31,21 +31,40 @@ export function configSync(homeDir, sessions, stopped) {
   async function deliver(entry,forceMedia) {
     const {session} = entry;
     while (!session.closed && !stopped()) {
-      const snapshot = current;
-      const {cfg,rev,unavailable} = snapshot;
-      const ack = entry.requestId ?? 0;
-      const mKey = mediaKey(cfg);
+      let snapshot = current;
+      const mKey = mediaKey(snapshot.cfg);
       const needMedia = forceMedia || entry.pushedMediaKey !== mKey;
-      const target = selection?.file === cfg.wallpaper.file && cfg.wallpaper.enabled && !cfg.wallpaper.scene
+      const wp = snapshot.cfg.wallpaper;
+      const target = selection?.file === wp.file && wp.enabled && !wp.scene
         ? selection : null;
       if (target && mKey !== target.key) throw Error('Wallpaper unavailable');
       if (needMedia && mKey) {
-        await transferWallpaper(session,cfg,homeDir,target?.bytes);
-        // Never attach media from an earlier choice to a subsequent update.
-        if (current !== snapshot || (entry.requestId ?? 0) !== ack) continue;
-        if (mediaKey(cfg) !== mKey) throw Error('Wallpaper changed during transfer');
+        const discard = () => session.evaluate('delete window.__codexPrismIncomingMedia; true;').catch(()=>{});
+        let cancelled = false;
+        const valid = () => {
+          if (stopped() || session.closed || (current !== snapshot && mediaKey(current.cfg) !== mKey)) {
+            cancelled = true;
+            return false;
+          }
+          // An unrelated edit does not require retransmitting a large video.
+          snapshot = current;
+          return true;
+        };
+        try {
+          await transferWallpaper(session,snapshot.cfg,homeDir,target?.bytes,valid);
+          if (cancelled || !valid()) {
+            await discard();
+            continue;
+          }
+          if (mediaKey(snapshot.cfg) !== mKey) throw Error('Wallpaper changed during transfer');
+        } catch (error) {
+          await discard();
+          throw error;
+        }
       }
       if (session.closed || stopped()) return;
+      const {cfg,rev,unavailable}=snapshot;
+      const ack=entry.requestId ?? 0;
       const libraryKey = cfg.wallpaper.library.map(x=>x.file).join('|');
       const payload = {...cfg,_revision:rev,_ack:ack,_readError:unavailable,_mount:entry.mounting===true};
       if (forceMedia || entry.libraryKey !== libraryKey) payload._thumbs = readPreviews(cfg.wallpaper,homeDir);

@@ -21,7 +21,7 @@
 需要 **Windows 版 Codex 桌面应用** 和 [Node.js 22 或更高版本](https://nodejs.org/)。只装命令行工具无法使用。即使没有安装 Wallpaper Engine，也能用内置壁纸、本地图片和视频，还能看用量统计。
 
 1. 下载 [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)，完整解压到一个长期保留的文件夹。
-2. 双击 **Install.cmd**，核对提示后输入 **Y** 并回车。程序会为当前用户创建开始菜单快捷方式和登录启动任务。无需安装 npm 依赖。
+2. 双击 **Install.cmd**，核对提示后输入 **Y** 并回车。程序会为当前用户创建开始菜单快捷方式，并配置登录启动。无需安装 npm 依赖。
 3. 保存工作，从系统托盘完全退出 Codex，再从开始菜单打开 **Codex (Prism)**。
 4. 按 **Alt + Shift + P** 打开面板。固定面板后可以边聊天边调整。要切换为中文，选择「系统 → 界面语言 → 中文」。
 
@@ -32,7 +32,7 @@
 <details>
 <summary>检查安装环境或排查面板未显示的问题</summary>
 
-在解压目录打开 PowerShell，运行 `.\Install.cmd --check`。它会检查 Windows 客户端、Node.js、界面编译、内置资源和启动入口，不会安装。遇到其他程序的同名快捷方式时，安装会停止并保留原件。如果启动器提示普通版 Codex 已打开，请先保存工作，从托盘完全退出后再打开 **Codex (Prism)**。启动器不会强制结束会话。
+在解压目录打开 PowerShell，运行 `.\Install.cmd --check`。它会检查 Windows 客户端、Node.js、界面编译、内置资源、已有配置和启动入口，不会安装。遇到其他程序的同名快捷方式时，安装会停止并保留原件。如果启动器提示普通版 Codex 已打开，请先保存工作，从托盘完全退出后再打开 **Codex (Prism)**。启动器不会强制结束会话。
 
 </details>
 
