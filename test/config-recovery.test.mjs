@@ -86,6 +86,29 @@ test('a failed configuration read cannot replace the original settings or galler
   assert.deepEqual(updateConfigPatch({intensity:40},home),{...cfg,intensity:40});
 });
 
+test('Windows retries transient replacement conflicts but never deletes a locked destination',
+  {skip:process.platform!=='win32'},t=>{
+  const {home,configFile}=setup(t);
+  const rename=fs.renameSync;
+  let blocked=2, attempts=0;
+  t.mock.method(fs,'renameSync',(from,to)=>{
+    if (to===configFile && ++attempts<=blocked) {
+      throw Object.assign(Error('sharing violation'),{code:'EPERM',syscall:'rename'});
+    }
+    return rename(from,to);
+  });
+  updateConfigPatch({intensity:42},home);
+  assert.equal(readConfig(home).intensity,42);
+  assert.equal(attempts,3);
+  const before=fs.readFileSync(configFile);
+  blocked=Infinity;
+  attempts=0;
+  assert.throws(()=>updateConfigPatch({intensity:8},home),{code:'EPERM'});
+  assert.ok(attempts>1 && attempts<=5);
+  assert.deepEqual(fs.readFileSync(configFile),before);
+  assert.ok(!fs.readdirSync(path.dirname(configFile)).some(x=>x.endsWith('.tmp')));
+});
+
 test('import rollback cleans only new files and never overwrites an existing thumbnail',t=>{
   const {home,configFile,files} = setup(t);
   const before=files(), original=fs.readFileSync(configFile);

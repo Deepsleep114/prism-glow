@@ -61,6 +61,20 @@ export function assertNoSymlink(targetPath) {
   return resolved;
 }
 
+function replaceFile(tmp, destination) {
+  // On Windows even a reader opening the file for a moment can deny rename.
+  // Retry the same complete temporary file for at most 28 ms. Never unlink the
+  // destination or retry a failed read, write or out-of-space condition.
+  for (let attempt=0; ; attempt++) {
+    try { return fs.renameSync(tmp,destination); }
+    catch (error) {
+      if (process.platform!=='win32' || attempt>=3 || error.syscall!=='rename' ||
+          !['EPERM','EBUSY','EACCES'].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,4 * 2 ** attempt);
+    }
+  }
+}
+
 export function atomicWriteFileSync(filePath, content, encoding = 'utf8', exclusive = false) {
   const resolved = assertNoSymlink(filePath);
   const dir = path.dirname(resolved);
@@ -84,7 +98,7 @@ export function atomicWriteFileSync(filePath, content, encoding = 'utf8', exclus
         fs.copyFileSync(tmp,resolved,fs.constants.COPYFILE_EXCL);
       }
       try { fs.unlinkSync(tmp); } catch {}
-    } else fs.renameSync(tmp, resolved);
+    } else replaceFile(tmp,resolved);
   } catch (err) {
     try {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
