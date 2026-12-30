@@ -91,12 +91,11 @@ export function atomicWriteFileSync(filePath, content, encoding = 'utf8', exclus
       fs.writeFileSync(tmp, String(content), { encoding, mode: 0o600, flag: 'wx' });
     }
     if (exclusive) {
-      // Publish a complete first-run file without clobbering a concurrent creator.
-      try { fs.linkSync(tmp,resolved); }
-      catch (error) {
-        if (!['ENOTSUP','ENOSYS','EPERM','EINVAL'].includes(error.code)) throw error;
-        fs.copyFileSync(tmp,resolved,fs.constants.COPYFILE_EXCL);
-      }
+      // Never clobber a concurrent first-run creator. On Windows a recently
+      // unlinked hard link can keep the destination delete-pending and block
+      // the user's first save, so use the OS exclusive copy operation.
+      if (process.platform==='win32') fs.copyFileSync(tmp,resolved,fs.constants.COPYFILE_EXCL);
+      else fs.linkSync(tmp,resolved);
       try { fs.unlinkSync(tmp); } catch {}
     } else replaceFile(tmp,resolved);
   } catch (err) {

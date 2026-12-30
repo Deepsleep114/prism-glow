@@ -31,6 +31,23 @@ test('first-run preflight is read-only and partial writes never become the live 
   assert.equal(fs.readFileSync(configFile,'utf8'),'{');
 });
 
+test('a competing first-run writer wins without losing any settings', t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'prism-first-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const {configFile}=ensureDataDirs(home);
+  const fn=process.platform==='win32'?'copyFileSync':'linkSync';
+  const real=fs[fn];
+  t.mock.method(fs,fn,(from,to,...args)=>{
+    if (to===configFile) fs.writeFileSync(to,'{"language":"zh-CN","intensity":31}',{flag:'wx'});
+    return real(from,to,...args);
+  });
+  const cfg=readConfig(home);
+  t.mock.restoreAll();
+  assert.equal(cfg.language,'zh-CN');
+  assert.equal(cfg.intensity,31);
+  assert.equal(updateConfigPatch({intensity:43},home).language,'zh-CN');
+});
+
 test('re-importing a damaged original repairs it, and an incomplete delete is reported', t=>{
   const {home}=setup(t);
   const {target,fileName}=saveWallpaperBuffer(photo,home);
