@@ -17,13 +17,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { CdpSession, HOST_BINDING_NAME, listEligiblePages } from '../cdp/transport.mjs';
 import { wallpaperUploads } from './wallpaper-uploads.mjs';
-import {
-  appendLog,
-  writeRuntimeState,
-} from '../config/store.mjs';
+import { appendLog, writeRuntimeState } from '../config/store.mjs';
 import { discoverActiveCodexEndpoint, probeCodexPackage } from '../platform/codex-env.mjs';
 import { repairShortcutIcon } from '../platform/win-launcher.mjs';
-import { BASE_VERSION, compileRuntimeBundle, UPDATE_ACCESS, UI_INSTANCE } from '../runtime/bundle-compiler.mjs';
+import {
+  BASE_VERSION,
+  compileRuntimeBundle,
+  UPDATE_ACCESS,
+  UI_INSTANCE,
+} from '../runtime/bundle-compiler.mjs';
 import { scanInWorker } from './local-usage.mjs';
 export { readExistingDaemonPid, stopDaemonAndWait } from './ownership.mjs';
 
@@ -58,52 +60,85 @@ async function pollDaemon(homeDir, instance) {
   let stopping = false;
   const sessions = new Map(); // targetId -> { session, snapshot, pushedMediaKey }
   const engine = createEngine(paths.root);
-  let lastEndpoint = '', lastBundle, lastState = '', stateTime = 0;
+  let lastEndpoint = '',
+    lastBundle,
+    lastState = '',
+    stateTime = 0;
   function report(state) {
-    const value=JSON.stringify(state);
-    if(value===lastState && Date.now()-stateTime<60000)return;
-    writeRuntimeState(state,homeDir);
-    lastState=value;stateTime=Date.now();
+    const value = JSON.stringify(state);
+    if (value === lastState && Date.now() - stateTime < 60000) return;
+    writeRuntimeState(state, homeDir);
+    lastState = value;
+    stateTime = Date.now();
   }
   // A missing capability on old services selects the portable tool in the same UI.
-  let iconRepair=process.platform === 'linux' ? 'unsupported' : 'ready';
-  function showUpdate(entry,state,restore=false){
-    return entry.session.evaluate('window.__codexPrismUpdateState?.('+JSON.stringify({...state,iconRepair})+','+restore+')')
-      .catch(()=>{});
+  let iconRepair = process.platform === 'linux' ? 'unsupported' : 'ready';
+  function showUpdate(entry, state, restore = false) {
+    return entry.session
+      .evaluate(
+        'window.__codexPrismUpdateState?.(' +
+          JSON.stringify({ ...state, iconRepair }) +
+          ',' +
+          restore +
+          ')',
+      )
+      .catch(() => {});
   }
-  function notify(state,restore){
-    for(const entry of sessions.values()) if(entry.ready && !entry.session.closed) {
-      showUpdate(entry,state,entry===restore && !!entry.reopen);
-    }
+  function notify(state, restore) {
+    for (const entry of sessions.values())
+      if (entry.ready && !entry.session.closed) {
+        showUpdate(entry, state, entry === restore && !!entry.reopen);
+      }
   }
   // This distribution ships complete releases. Upstream hot updates would
   // overwrite the fork. Do not fetch, read or apply the upstream UI cache.
-  const localState=()=>({phase:'idle',current:BASE_VERSION,bytes:0});
-  const usageRoot=process.env.CODEX_HOME && path.isAbsolute(process.env.CODEX_HOME) ?
-    process.env.CODEX_HOME : path.join(homeDir,'.codex');
+  const localState = () => ({ phase: 'idle', current: BASE_VERSION, bytes: 0 });
+  const usageRoot =
+    process.env.CODEX_HOME && path.isAbsolute(process.env.CODEX_HOME)
+      ? process.env.CODEX_HOME
+      : path.join(homeDir, '.codex');
   let usageJob;
-  async function usageSnapshot(entry,id) {
-    if (!usageJob) usageJob=scanInWorker(usageRoot).finally(()=>{usageJob=null;});
-    const data=await usageJob.catch(()=>({error:'read'}));
-    if (stopping || entry.session.closed || !entry.ready || entry.attaching || entry.readingUsage!==id) return;
-    await entry.session.evaluate('window.__codexPrismGlowUsage?.('+JSON.stringify(id)+','+JSON.stringify(data)+')')
-      .catch(()=>{});
+  async function usageSnapshot(entry, id) {
+    if (!usageJob)
+      usageJob = scanInWorker(usageRoot).finally(() => {
+        usageJob = null;
+      });
+    const data = await usageJob.catch(() => ({ error: 'read' }));
+    if (
+      stopping ||
+      entry.session.closed ||
+      !entry.ready ||
+      entry.attaching ||
+      entry.readingUsage !== id
+    )
+      return;
+    await entry.session
+      .evaluate(
+        'window.__codexPrismGlowUsage?.(' + JSON.stringify(id) + ',' + JSON.stringify(data) + ')',
+      )
+      .catch(() => {});
   }
-  async function repairIcon(){
-    if(iconRepair==='busy' || iconRepair==='unsupported')return;
-    iconRepair='busy';
+  async function repairIcon() {
+    if (iconRepair === 'busy' || iconRepair === 'unsupported') return;
+    iconRepair = 'busy';
     notify(localState());
     try {
-      const result=await repairShortcutIcon(homeDir);
-      iconRepair=['repaired','current','custom','missing','foreign','unavailable'].includes(result)?result:'failed';
-    } catch { iconRepair='failed'; }
-    if(!stopping)notify(localState());
+      const result = await repairShortcutIcon(homeDir);
+      iconRepair = ['repaired', 'current', 'custom', 'missing', 'foreign', 'unavailable'].includes(
+        result,
+      )
+        ? result
+        : 'failed';
+    } catch {
+      iconRepair = 'failed';
+    }
+    if (!stopping) notify(localState());
   }
-  const recover = recovery(msg => appendLog(msg, homeDir));
+  const recover = recovery((msg) => appendLog(msg, homeDir));
   let lastBareCheckAt = 0;
   let bareCodexRunning = false;
-  const sync = configSync(homeDir,sessions,()=>stopping);
-  const upload = wallpaperUploads(homeDir,sync,()=>stopping);
+  const sync = configSync(homeDir, sessions, () => stopping);
+  const upload = wallpaperUploads(homeDir, sync, () => stopping);
 
   function handleBindingPayload(entry, rawPayload) {
     let msg;
@@ -114,20 +149,25 @@ async function pollDaemon(homeDir, instance) {
     }
     const type = String(msg?.type || '');
     if (!entry.ready || entry.session.closed || stopping) return;
-    if(type==='engineGallery' && entry.mainWindow) return void engine.open(entry);
-    if (type==='enginePreferences' && entry.mainWindow) {
+    if (type === 'engineGallery' && entry.mainWindow) return void engine.open(entry);
+    if (type === 'enginePreferences' && entry.mainWindow) {
       sync.nextChoice();
-      return engine.save(entry,msg);
+      return engine.save(entry, msg);
     }
-    if (type==='glowUsage' || type==='repairShortcutIcon') {
-      if(!stopping && !entry.attaching && !entry.session.closed && msg.access===UPDATE_ACCESS) {
-        if(type==='repairShortcutIcon')void repairIcon();
-        else if (typeof msg.id==='string' && /^[a-f0-9-]{36}$/i.test(msg.id) &&
-            entry.readingUsage!==msg.id) {
-          entry.readingUsage=msg.id;
-          usageSnapshot(entry,msg.id).catch(()=>{}).finally(()=>{
-            if (entry.readingUsage===msg.id) entry.readingUsage=null;
-          });
+    if (type === 'glowUsage' || type === 'repairShortcutIcon') {
+      if (!stopping && !entry.attaching && !entry.session.closed && msg.access === UPDATE_ACCESS) {
+        if (type === 'repairShortcutIcon') void repairIcon();
+        else if (
+          typeof msg.id === 'string' &&
+          /^[a-f0-9-]{36}$/i.test(msg.id) &&
+          entry.readingUsage !== msg.id
+        ) {
+          entry.readingUsage = msg.id;
+          usageSnapshot(entry, msg.id)
+            .catch(() => {})
+            .finally(() => {
+              if (entry.readingUsage === msg.id) entry.readingUsage = null;
+            });
         }
       }
       return;
@@ -135,34 +175,38 @@ async function pollDaemon(homeDir, instance) {
     if (type === 'requestSync') {
       if (entry.attaching) return;
       sync.refresh();
-      showUpdate(entry,localState());
-      sync.push(entry,true).catch((err) => {
+      showUpdate(entry, localState());
+      sync.push(entry, true).catch((err) => {
         appendLog(`Initial sync warning: ${err?.message || err}`, homeDir);
       });
       return;
     }
-    if (['patchConfig','resetConfig','wallpaperClear'].includes(type)) return sync.save(entry,msg);
-    return upload(entry,msg);
+    if (['patchConfig', 'resetConfig', 'wallpaperClear'].includes(type))
+      return sync.save(entry, msg);
+    return upload(entry, msg);
   }
 
   // Serialize UI replacement with wallpaper transfers. A new renderer must
   // report a usable dock, state bridge and the exact expected build.
-  async function mount(entry,bundle) {
-    entry.attaching=true;
+  async function mount(entry, bundle) {
+    entry.attaching = true;
     try {
       await entry.sync;
-      if(stopping || entry.session.closed) throw Error('Window closed');
+      if (stopping || entry.session.closed) throw Error('Window closed');
       await entry.session.installOnNewDocument(bundle.script);
-      await entry.session.evaluate(bundle.script,{timeoutMs:10000});
-      const live=await entry.session.evaluate(WINDOW_STATUS);
-      if(live!==bundle.version || stopping)throw Error('UI health check failed');
+      await entry.session.evaluate(bundle.script, { timeoutMs: 10000 });
+      const live = await entry.session.evaluate(WINDOW_STATUS);
+      if (live !== bundle.version || stopping) throw Error('UI health check failed');
       entry.requestId = 0;
       entry.mounting = true;
-      await sync.push(entry,true);
-      if(stopping || entry.session.closed)throw Error('Interrupted');
-      entry.bundleVersion=bundle.version;
-      await showUpdate(entry,localState());
-    } finally { entry.mounting=false; entry.attaching=false; }
+      await sync.push(entry, true);
+      if (stopping || entry.session.closed) throw Error('Interrupted');
+      entry.bundleVersion = bundle.version;
+      await showUpdate(entry, localState());
+    } finally {
+      entry.mounting = false;
+      entry.attaching = false;
+    }
   }
 
   async function cleanupAndExit(reason) {
@@ -173,24 +217,32 @@ async function pollDaemon(homeDir, instance) {
     for (const entry of sessions.values()) {
       try {
         await entry.session.removeOnNewDocument();
-        await entry.session.evaluate('typeof window.__codexPrismDispose === "function" && window.__codexPrismDispose(); true;', { timeoutMs: 2500 });
+        await entry.session.evaluate(
+          'typeof window.__codexPrismDispose === "function" && window.__codexPrismDispose(); true;',
+          { timeoutMs: 2500 },
+        );
       } catch {}
       entry.session.close();
     }
     sessions.clear();
-    writeRuntimeState({
-      status: 'stopped',
-      daemonPid: null,
-      attachedWindows: 0,
-      bareCodexRunning: false,
-      reason,
-    }, homeDir);
+    writeRuntimeState(
+      {
+        status: 'stopped',
+        daemonPid: null,
+        attachedWindows: 0,
+        bareCodexRunning: false,
+        reason,
+      },
+      homeDir,
+    );
     instance.release();
     process.exit(0);
   }
 
   let shutdown;
-  const onSignal = reason => { shutdown ??= cleanupAndExit(reason); };
+  const onSignal = (reason) => {
+    shutdown ??= cleanupAndExit(reason);
+  };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
 
@@ -202,32 +254,35 @@ async function pollDaemon(homeDir, instance) {
       break;
     }
 
-    const {cfg} = sync.refresh();
+    const { cfg } = sync.refresh();
     try {
       lastBundle = compileRuntimeBundle(cfg);
     } catch {
       // Incomplete local upgrade. Leave already mounted windows alone.
-      if(!lastBundle){
-        report({status:'ui-unavailable',daemonPid:process.pid,attachedWindows:0});
-        await new Promise(r=>setTimeout(r,POLL_MS));
+      if (!lastBundle) {
+        report({ status: 'ui-unavailable', daemonPid: process.pid, attachedWindows: 0 });
+        await new Promise((r) => setTimeout(r, POLL_MS));
         continue;
       }
     }
-    let bundleVersion=lastBundle.version;
+    let bundleVersion = lastBundle.version;
     // Linux can check /proc directly before contacting even a stale port.
     const verifyProcessOwner = process.platform === 'linux';
-    let endpoint = await discoverActiveCodexEndpoint({verifyProcessOwner});
-    if(!verifyProcessOwner && endpoint.reachable && (endpoint.port+endpoint.wsPath!==lastEndpoint || !sessions.size)) {
-      endpoint = await discoverActiveCodexEndpoint({verifyProcessOwner:true});
+    let endpoint = await discoverActiveCodexEndpoint({ verifyProcessOwner });
+    if (
+      !verifyProcessOwner &&
+      endpoint.reachable &&
+      (endpoint.port + endpoint.wsPath !== lastEndpoint || !sessions.size)
+    ) {
+      endpoint = await discoverActiveCodexEndpoint({ verifyProcessOwner: true });
     }
-    const identity=endpoint.reachable?endpoint.port+endpoint.wsPath:'';
-    if(identity!==lastEndpoint) {
+    const identity = endpoint.reachable ? endpoint.port + endpoint.wsPath : '';
+    if (identity !== lastEndpoint) {
       for (const entry of sessions.values()) entry.session.close();
       sessions.clear();
-      lastEndpoint=identity;
+      lastEndpoint = identity;
     }
     if (!endpoint.reachable) {
-
       for (const entry of sessions.values()) entry.session.close();
       sessions.clear();
 
@@ -257,39 +312,48 @@ async function pollDaemon(homeDir, instance) {
       bareCodexRunning = false;
       try {
         const pages = await listEligiblePages(endpoint.port);
-        const activeIds = new Set(), ready=[];
-        let complete=true;
+        const activeIds = new Set(),
+          ready = [];
+        let complete = true;
         for (const page of pages) {
           activeIds.add(page.id);
-          let entry=sessions.get(page.id);
+          let entry = sessions.get(page.id);
           try {
-            if(!entry || entry.session.closed){
-              const session=new CdpSession(page.webSocketDebuggerUrl,endpoint.port);
-              entry={session,attaching:false,ready:false,snapshot:null,pushedMediaKey:'',bundleVersion:''};
+            if (!entry || entry.session.closed) {
+              const session = new CdpSession(page.webSocketDebuggerUrl, endpoint.port);
+              entry = {
+                session,
+                attaching: false,
+                ready: false,
+                snapshot: null,
+                pushedMediaKey: '',
+                bundleVersion: '',
+              };
               await session.connect();
-              session.onBinding(payload=>handleBindingPayload(entry,payload));
-              sessions.set(page.id,entry);
+              session.onBinding((payload) => handleBindingPayload(entry, payload));
+              sessions.set(page.id, entry);
             }
-            entry.mainWindow=new URL(page.url).pathname==='/index.html';
-            const live=await entry.session.evaluate(WINDOW_STATUS,{timeoutMs:3000});
-            if(live==='skip' || live==='pending'){
-              entry.ready=false;
-              if(live==='pending')complete=false;
+            entry.mainWindow = new URL(page.url).pathname === '/index.html';
+            const live = await entry.session.evaluate(WINDOW_STATUS, { timeoutMs: 3000 });
+            if (live === 'skip' || live === 'pending') {
+              entry.ready = false;
+              if (live === 'pending') complete = false;
               continue;
             }
-            if(!entry.ready || live!==bundleVersion || entry.bundleVersion!==bundleVersion){
-              await mount(entry,lastBundle);
-            } else if(sync.needsPush(entry)){
+            if (!entry.ready || live !== bundleVersion || entry.bundleVersion !== bundleVersion) {
+              await mount(entry, lastBundle);
+            } else if (sync.needsPush(entry)) {
               await sync.push(entry);
             }
-            entry.ready=true;
+            entry.ready = true;
             ready.push(entry);
-            if (entry.mainWindow && sync.config.enabled && sync.config.wallpaper.enabled) engine.attach(entry);
-          } catch(err){
-            complete=false;
+            if (entry.mainWindow && sync.config.enabled && sync.config.wallpaper.enabled)
+              engine.attach(entry);
+          } catch (err) {
+            complete = false;
             entry?.session.close();
             sessions.delete(page.id);
-            appendLog('UI mount failed: '+(err?.name || 'Error'),homeDir);
+            appendLog('UI mount failed: ' + (err?.name || 'Error'), homeDir);
           }
         }
 
@@ -308,10 +372,9 @@ async function pollDaemon(homeDir, instance) {
           packageFamily: endpoint.packageFamily,
           bundleVersion,
           bareCodexRunning: false,
-          uiVersion:localState().current,
+          uiVersion: localState().current,
         });
       } catch (err) {
-
         appendLog(`Target poll error: ${err?.message || err}`, homeDir);
       }
     }

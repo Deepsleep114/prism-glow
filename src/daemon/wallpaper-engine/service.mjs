@@ -12,7 +12,7 @@ import { relay, encoderPath } from './hardware.mjs';
 import { capture, sceneRunning } from './windows.mjs';
 
 // Named pipes can split the length prefix or pack several frames into a read.
-export function frameReader(limit=4000000) {
+export function frameReader(limit = 4000000) {
   const prefix = Buffer.alloc(4);
   let target = prefix,
     used = 0;
@@ -38,14 +38,24 @@ export function frameReader(limit=4000000) {
 }
 // A visible, unfocused Codex session may open with pause-on-blur set.
 // Present a still before going idle, while a fully hidden window does no work.
-export function scenePacing(a,eco,fps) {
-  if (a.hidden || (a.paused && a.frames && !eco)) return { idle:true, rate:0 };
-  if (eco) return { idle:false, rate:24 };
-  return { idle:false, rate:a.focus ? fps : 8 };
+export function scenePacing(a, eco, fps) {
+  if (a.hidden || (a.paused && a.frames && !eco)) return { idle: true, rate: 0 };
+  if (eco) return { idle: false, rate: 24 };
+  return { idle: false, rate: a.focus ? fps : 8 };
 }
 
-const cardFor = ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution }) =>
-  ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution });
+const cardFor = ({
+  id,
+  title,
+  thumb,
+  kind,
+  audio,
+  web,
+  webEngine,
+  rain,
+  inherited,
+  resolution,
+}) => ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution });
 
 // Only count time in which new frames are expected. Sending a frame does
 // not prove it was decoded, and a healthy panel heartbeat proves neither.
@@ -67,12 +77,17 @@ function stalled(feed, stats) {
 export function createEngine(
   root,
   {
-    platform = process.platform, scan = catalog, isRunning = sceneRunning, accelerator = encoderPath,
-    prepare = (item, web) => web ? checkWebProject(item) : isolate(item),
-    captureScene = capture, sleep = wait,
+    platform = process.platform,
+    scan = catalog,
+    isRunning = sceneRunning,
+    accelerator = encoderPath,
+    prepare = (item, web) => (web ? checkWebProject(item) : isolate(item)),
+    captureScene = capture,
+    sleep = wait,
   } = {},
 ) {
-  let owner, pendingPanel,
+  let owner,
+    pendingPanel,
     absent = false,
     suppressRestore = false;
   const seen = new WeakSet();
@@ -87,7 +102,8 @@ export function createEngine(
     await Promise.race([old.done, wait(6000, undefined, { ref: false })]);
   }
   function attach(entry, manual = false) {
-    if (platform !== 'win32' || !entry || owner || absent || entry.session.closed || !entry.ready) return;
+    if (platform !== 'win32' || !entry || owner || absent || entry.session.closed || !entry.ready)
+      return;
     if (!manual && (seen.has(entry) || suppressRestore || !restoreRequested(root))) {
       seen.add(entry);
       return;
@@ -96,8 +112,16 @@ export function createEngine(
     if (!manual && conflict && Date.now() < conflict.next) return;
     seen.add(entry);
     const task = (owner = {
-      entry, isRunning, accelerator, prepare, captureScene, sleep, suppressRestore,
-      stopped: false, abort: new AbortController(), probe: !!conflict,
+      entry,
+      isRunning,
+      accelerator,
+      prepare,
+      captureScene,
+      sleep,
+      suppressRestore,
+      stopped: false,
+      abort: new AbortController(),
+      probe: !!conflict,
     });
     task.done = run(task, root, scan)
       .catch(() => {})
@@ -107,18 +131,31 @@ export function createEngine(
         // before its heartbeat expires. Keep only its validated preferences
         // and target identity, not the closed session or its media catalog.
         if (task.mounted) pendingPanel = undefined;
-        if (!task.stopped && task.items && (task.occupied || (task.mounted && entry.session.closed))) {
+        if (
+          !task.stopped &&
+          task.items &&
+          (task.occupied || (task.mounted && entry.session.closed))
+        ) {
           const target = entry.session.wsUrl;
           pendingPanel = {
-            target, until: Date.now() + 35000,
-            revision: task.revision ?? (pendingPanel?.target === target ? pendingPanel?.revision : undefined),
-            store: preferenceStore(root, task.items.map(({ id, audio }) => ({ id, audio }))),
+            target,
+            until: Date.now() + 35000,
+            revision:
+              task.revision ??
+              (pendingPanel?.target === target ? pendingPanel?.revision : undefined),
+            store: preferenceStore(
+              root,
+              task.items.map(({ id, audio }) => ({ id, audio })),
+            ),
           };
         }
         // A disconnected renderer may keep its panel for 15–18 s. Probe
         // availability on the normal daemon poll, without repeated disk scans.
         if (task.occupied && !task.stopped && (conflict?.attempts || 0) < 12) {
-          conflicts.set(entry, { attempts: (conflict?.attempts || 0) + 1, next: Date.now() + 2000 });
+          conflicts.set(entry, {
+            attempts: (conflict?.attempts || 0) + 1,
+            next: Date.now() + 2000,
+          });
           seen.delete(entry);
         } else {
           conflicts.delete(entry);
@@ -132,9 +169,14 @@ export function createEngine(
     if (!entry?.ready || entry.session.closed || owner?.stopped) return false;
     const target = entry.session.wsUrl;
     // A different live window cannot take over the active player's settings.
-    if (owner && owner.entry !== entry &&
-        (!owner.entry.session.closed || owner.entry.session.wsUrl !== target)) return false;
-    const pending = pendingPanel && pendingPanel.target === target && pendingPanel.until > Date.now();
+    if (
+      owner &&
+      owner.entry !== entry &&
+      (!owner.entry.session.closed || owner.entry.session.wsUrl !== target)
+    )
+      return false;
+    const pending =
+      pendingPanel && pendingPanel.target === target && pendingPanel.until > Date.now();
     const settings = !owner?.mounted && pending ? pendingPanel : owner;
     if (!settings) return false;
     const sequenced = Number.isSafeInteger(msg?.revision) && msg.revision >= 0;
@@ -151,8 +193,11 @@ export function createEngine(
     if (saved && msg.on && settings === pendingPanel) seen.delete(entry);
     const id = msg?.saveId;
     if (typeof id === 'string' && /^[a-f0-9-]{32,36}$/i.test(id) && !entry.session.closed) {
-      entry.session.evaluate('window.__codexPrismEnginePanel?.saveResult?.(' +
-        JSON.stringify(id) + ',' + saved + ')').catch(() => {});
+      entry.session
+        .evaluate(
+          'window.__codexPrismEnginePanel?.saveResult?.(' + JSON.stringify(id) + ',' + saved + ')',
+        )
+        .catch(() => {});
     }
     return saved;
   }
@@ -161,7 +206,10 @@ export function createEngine(
 async function run(task, root, scan) {
   const s = task.entry.session;
   const running = () => !task.stopped && task.entry.ready && !s.closed;
-  if (task.probe && !await s.evaluate('!window.__codexPrismEnginePanel && !window.__codexPrismEngineMedia')) {
+  if (
+    task.probe &&
+    !(await s.evaluate('!window.__codexPrismEnginePanel && !window.__codexPrismEngineMedia'))
+  ) {
     task.occupied = true;
     return;
   }
@@ -175,20 +223,26 @@ async function run(task, root, scan) {
   const cards = all.map(cardFor);
   const store = (task.store = preferenceStore(root, all));
   const stale = new Set();
-  let nextScan = 0, lastWebRevision = -1;
+  let nextScan = 0,
+    lastWebRevision = -1;
   async function refresh(uid, revision) {
     if (nextScan > Date.now()) await task.sleep(nextScan - Date.now());
     if (!running()) return;
     nextScan = Date.now() + 1000;
     const found = await scan(root, task.abort.signal, { onlyId: uid }).catch(() => []);
-    const item = found.find(f => f.id === uid);
+    const item = found.find((f) => f.id === uid);
     if (!item || !running()) return;
     // Keep the exact object catalog() validated. The renderer only gets a
     // path-free card, never a file to pass back into the local movie bridge.
-    const applied = await s.evaluate('window.__codexPrismEnginePanel?.refreshItem?.(' +
-      revision + ',' + JSON.stringify(cardFor(item)) + ')');
+    const applied = await s.evaluate(
+      'window.__codexPrismEnginePanel?.refreshItem?.(' +
+        revision +
+        ',' +
+        JSON.stringify(cardFor(item)) +
+        ')',
+    );
     if (!applied || !running()) return;
-    all[all.findIndex(f => f.id === uid)] = item;
+    all[all.findIndex((f) => f.id === uid)] = item;
     stale.delete(uid);
     return item;
   }
@@ -246,14 +300,15 @@ async function run(task, root, scan) {
       if (!useBlob) url = await s.wallpaperURL(item).catch(() => undefined);
       if (!url) await checkedMovie(item);
     }
-    if (item.kind==='web') await checkedMovie(item);
-    if (!url && item.size>1024**3) throw Error('Large source requires direct playback');
+    if (item.kind === 'web') await checkedMovie(item);
+    if (!url && item.size > 1024 ** 3) throw Error('Large source requires direct playback');
     let mounted = false;
     try {
       if (!running()) return false;
       const args = JSON.stringify([rev, item.mime || 'video/mp4', !!item.music, url]);
-      const stream = url && item.period ? ',' + windowedVideo.toString() + ',' + item.period : ',null,0';
-      const options = ','+JSON.stringify(hq)+(item.rain ? ','+rainGlass.toString() : '');
+      const stream =
+        url && item.period ? ',' + windowedVideo.toString() + ',' + item.period : ',null,0';
+      const options = ',' + JSON.stringify(hq) + (item.rain ? ',' + rainGlass.toString() : '');
       mounted = await s.evaluate('(' + movie.toString() + ')(...' + args + stream + options + ')');
       if (!mounted) return false;
       direct = !!url;
@@ -265,8 +320,8 @@ async function run(task, root, scan) {
     }
   }
   async function start(item, rev, format, permitGPU, handoff, frames) {
-    const valid = () => running() && !task.entry.attaching &&
-      (task.revision === undefined || task.revision <= rev);
+    const valid = () =>
+      running() && !task.entry.attaching && (task.revision === undefined || task.revision <= rev);
     if (!valid() || (handoff && lastWebRevision === rev)) return;
     const encoder = permitGPU ? await task.accelerator() : undefined;
     if (!valid()) return;
@@ -277,17 +332,37 @@ async function run(task, root, scan) {
       // during the engine probe, encoder lookup or asynchronous staging.
       if (!valid()) return;
       const live = await s.evaluate('window.__codexPrismEnginePanel?.read(-1,"")');
-      if (!valid() || !live?.on || !live.available || live.hidden || live.uid !== item.id ||
-          live.revision !== rev || !!live.handoff !== handoff) return;
-      child = task.captureScene(item.exe, tmp.project, { ...format, hardware: !!encoder, web: handoff });
+      if (
+        !valid() ||
+        !live?.on ||
+        !live.available ||
+        live.hidden ||
+        live.uid !== item.id ||
+        live.revision !== rev ||
+        !!live.handoff !== handoff
+      )
+        return;
+      child = task.captureScene(item.exe, tmp.project, {
+        ...format,
+        hardware: !!encoder,
+        web: handoff,
+      });
       if (handoff) lastWebRevision = rev;
     } finally {
       if (!child) await tmp.cleanup();
     }
     const since = Date.now();
     const obj = {
-      child, rate: format.fps, since, closing: false, frames: frames || 0,
-      lastSent: since, lastDrawn: since, hardware: !!encoder, handoff, rev,
+      child,
+      rate: format.fps,
+      since,
+      closing: false,
+      frames: frames || 0,
+      lastSent: since,
+      lastDrawn: since,
+      hardware: !!encoder,
+      handoff,
+      rev,
     };
     let timeout;
     function requestStop() {
@@ -306,7 +381,11 @@ async function run(task, root, scan) {
         task.abort.signal.removeEventListener('abort', requestStop);
         clearTimeout(timeout);
         if (!obj.closing) failed = true;
-        try { await tmp.cleanup(); } catch { /* Already removed or unavailable. */ }
+        try {
+          await tmp.cleanup();
+        } catch {
+          /* Already removed or unavailable. */
+        }
         resolve();
       }),
     );
@@ -315,20 +394,42 @@ async function run(task, root, scan) {
       if (!obj.closing) failed = true;
     });
     child.stderr.resume();
-    const reader = frameReader(16*1024**2);
+    const reader = frameReader(16 * 1024 ** 2);
     let pending = 0;
-    function send(frame,key) {
-      const hw=key!==undefined;
+    function send(frame, key) {
+      const hw = key !== undefined;
       if (obj.closing || failed || !obj.rate || pending >= (hw ? 5 : 2)) return false;
       pending++;
-      const code='window.__codexPrismEngineMedia?.'+(hw?'h264':'frame')+'('+rev+',"'+
-        frame.toString('base64')+'"'+(hw?','+key:'')+')';
-      s.evaluate(code).then(() => { obj.lastSent = Date.now(); })
-        .catch(()=>{ if(!obj.closing) failed=true; }).finally(()=>pending--);
+      const code =
+        'window.__codexPrismEngineMedia?.' +
+        (hw ? 'h264' : 'frame') +
+        '(' +
+        rev +
+        ',"' +
+        frame.toString('base64') +
+        '"' +
+        (hw ? ',' + key : '') +
+        ')';
+      s.evaluate(code)
+        .then(() => {
+          obj.lastSent = Date.now();
+        })
+        .catch(() => {
+          if (!obj.closing) failed = true;
+        })
+        .finally(() => pending--);
       return true;
     }
-    obj.relay=relay(child,encoder,format,send,chunk=>reader(chunk,frame=>send(frame)),
-      ()=>{if(!obj.closing) failed=true;});
+    obj.relay = relay(
+      child,
+      encoder,
+      format,
+      send,
+      (chunk) => reader(chunk, (frame) => send(frame)),
+      () => {
+        if (!obj.closing) failed = true;
+      },
+    );
     // Shutdown must reach the helper even if the panel is no longer replying.
     task.abort.signal.addEventListener('abort', requestStop, { once: true });
     return obj;
@@ -342,7 +443,9 @@ async function run(task, root, scan) {
     // 'Run once' is permission for one process, not an automatic restart
     // after an extended pause. The renderer also verifies the revision.
     if (job.handoff && running()) {
-      await s.evaluate('window.__codexPrismEnginePanel?.endHandoff?.(' + job.rev + ')').catch(() => {});
+      await s
+        .evaluate('window.__codexPrismEnginePanel?.endHandoff?.(' + job.rev + ')')
+        .catch(() => {});
     }
   }
   async function reset() {
@@ -360,7 +463,15 @@ async function run(task, root, scan) {
     if (task.suppressRestore) initial.on = false;
     task.revision = undefined;
     owned = await s.evaluate(
-      '(' + controls.toString() + ')(' + JSON.stringify(initial) + ',' + JSON.stringify(cards) + ',' + JSON.stringify(quality()) + ')',
+      '(' +
+        controls.toString() +
+        ')(' +
+        JSON.stringify(initial) +
+        ',' +
+        JSON.stringify(cards) +
+        ',' +
+        JSON.stringify(quality()) +
+        ')',
     );
     if (!owned) {
       task.occupied = owned === false;
@@ -376,7 +487,13 @@ async function run(task, root, scan) {
       retry = 0;
     while (running()) {
       const state = await s.evaluate(
-        'window.__codexPrismEnginePanel?.read(' + rev + ',' + JSON.stringify(result) + ',' + audioError + ')',
+        'window.__codexPrismEnginePanel?.read(' +
+          rev +
+          ',' +
+          JSON.stringify(result) +
+          ',' +
+          audioError +
+          ')',
       );
       if (!state || !Number.isSafeInteger(state.revision) || state.revision < 0) break;
       if (rev !== state.revision) {
@@ -412,11 +529,12 @@ async function run(task, root, scan) {
         await task.sleep(500);
         continue;
       }
-      const handoff = state.handoff===true && current.webEngine===true,
+      const handoff = state.handoff === true && current.webEngine === true,
         eco = state.mode === 'eco' && !handoff,
-        native = !handoff && ['video','image','web'].includes(current.kind),
-        hq=quality(state.hq), [width,height]=sceneSize(current,hq),
-        fps=eco ? 24 : hq.fps;
+        native = !handoff && ['video', 'image', 'web'].includes(current.kind),
+        hq = quality(state.hq),
+        [width, height] = sceneSize(current, hq),
+        fps = eco ? 24 : hq.fps;
       if (handoff && !feed && lastWebRevision === rev) {
         // A delayed or unsupported endHandoff must not re-probe the engine.
         if (active) await s.evaluate('window.__codexPrismEngineMedia?.clean()');
@@ -443,7 +561,12 @@ async function run(task, root, scan) {
                   eco +
                   ',' +
                   rev +
-                  ',' + width + ',' + height + ',' + fps +
+                  ',' +
+                  width +
+                  ',' +
+                  height +
+                  ',' +
+                  fps +
                   ')',
               );
         } catch {
@@ -462,7 +585,8 @@ async function run(task, root, scan) {
         'window.__codexPrismEngineMedia?.tick(' + !!(state.audible && current.audio) + ')',
       );
       // Give the decoder its own startup window after the final chunk arrives.
-      if ((a?.hidden || transfer || (a?.paused && !feed && !native)) && !a?.frames) started = Date.now();
+      if ((a?.hidden || transfer || (a?.paused && !feed && !native)) && !a?.frames)
+        started = Date.now();
       if (a && !a.frames && !a.hidden && !transfer && Date.now() - started > 18000) failed = true;
       if (a && feed && stalled(feed, a)) failed = true;
       if (direct && (!a || failed)) {
@@ -482,7 +606,13 @@ async function run(task, root, scan) {
         continue;
       }
       if (a.audioFailed) audioError = true;
-      if ((current.music || (!native && current.track)) && state.audible && !loaded && !transfer && a.frames)
+      if (
+        (current.music || (!native && current.track)) &&
+        state.audible &&
+        !loaded &&
+        !transfer &&
+        a.frames
+      )
         sendFile(current, rev, !!current.music);
       result = a.cached
         ? 'loop'
@@ -492,7 +622,7 @@ async function run(task, root, scan) {
             ? Math.min(99, Math.floor((100 * transfer.bytesRead) / current.size)) + '%'
             : 'starting';
       if (!native) {
-        const {idle,rate}=scenePacing(a,eco,fps);
+        const { idle, rate } = scenePacing(a, eco, fps);
         if (a.cached) {
           await halt();
         } else if (!idle) {
@@ -511,7 +641,14 @@ async function run(task, root, scan) {
               }
               if (!running()) break;
               delay = 15000;
-              feed = await start(current, rev, {width,height,fps}, !eco && a.canDecode && !a.hwError, handoff, a.frames);
+              feed = await start(
+                current,
+                rev,
+                { width, height, fps },
+                !eco && a.canDecode && !a.hwError,
+                handoff,
+                a.frames,
+              );
               if (feed) started = feed.since;
             } catch {
               stale.add(current.id);
@@ -520,7 +657,7 @@ async function run(task, root, scan) {
           }
         } else hidden++;
         if (feed) {
-          if (a.hwError || (!a.frames && Date.now()-feed.since>10000)) feed.relay?.fallback();
+          if (a.hwError || (!a.frames && Date.now() - feed.since > 10000)) feed.relay?.fallback();
           if (rate !== feed.rate) {
             feed.rate = rate;
             feed.child.stdin.write(rate + '\n');
@@ -538,7 +675,9 @@ async function run(task, root, scan) {
     transfer = null;
     stream?.destroy();
     if (owned && !s.closed)
-      await s.evaluate('window.__codexPrismEnginePanel?.dispose()', { timeoutMs: 1500 }).catch(() => {});
+      await s
+        .evaluate('window.__codexPrismEnginePanel?.dispose()', { timeoutMs: 1500 })
+        .catch(() => {});
     await halt();
   }
 }
