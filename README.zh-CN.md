@@ -4,9 +4,9 @@
 
 给 Windows 版 Codex 桌面端加入响应鼠标的壁纸类别，现在可以观看各个模型Token用量。优化了桌面性能，增加了壁纸分辨率，终于支持高精度壁纸以及特效了。
 
-**[下载 Windows 版 · main 分支](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)** · [旧版 Prism Glow v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [开始使用](#开始使用) · [分模型用量](#分模型用量)
+**[下载 Windows 最新正式版](https://github.com/Deepsleep114/prism-glow/releases/latest)** · [全部版本](https://github.com/Deepsleep114/prism-glow/releases) · [开始使用](#开始使用) · [分模型用量](#分模型用量)
 
-**v0.1.1**　Prism Glow 现更名为 Wallpaper Codex Engine。新版沿用原设置、壁纸图库和 **Codex (Prism)** 入口。[查看修复记录](CHANGELOG.md)
+Prism Glow 已更名为 **Wallpaper Codex Engine**，沿用原设置、壁纸图库和 **Codex (Prism)** 入口。[更新记录](CHANGELOG.md)
 
 > **[Wallpaper Engine 原生联动与性能优化](#wallpaper-engine)**
 >
@@ -20,7 +20,7 @@
 
 需要 **Windows 版 Codex 桌面应用** 和 [Node.js 22 或更高版本](https://nodejs.org/)。只装命令行工具无法使用。即使没有安装 Wallpaper Engine，也能用内置壁纸、本地图片和视频，还能看用量统计。
 
-1. 下载 [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)，完整解压到一个长期保留的文件夹。
+1. 打开[最新正式版](https://github.com/Deepsleep114/prism-glow/releases/latest)，在 **Assets**（附件）中下载文件名以 `-Windows.zip` 结尾的安装包，完整解压到一个长期保留的文件夹。
 2. 双击 **Install.cmd**，核对提示后输入 **Y** 并回车。程序会为当前用户创建开始菜单快捷方式，并配置登录启动。无需安装 npm 依赖。
 3. 保存工作，从系统托盘完全退出 Codex，再从开始菜单打开 **Codex (Prism)**。
 4. 按 **Alt + Shift + P** 打开面板。固定面板后可以边聊天边调整。要切换为中文，选择「系统 → 界面语言 → 中文」。

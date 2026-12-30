@@ -4,9 +4,9 @@
 
 Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Set a live scene behind your chats, add a soft light that follows your pointer, and see token usage by model.
 
-**[Download for Windows · main branch](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip)** · [Previous release · Prism Glow v0.1.0](https://github.com/Deepsleep114/prism-glow/releases/tag/v0.1.0) · [Install](#install) · [Usage](#token-usage)
+**[Download the latest Windows release](https://github.com/Deepsleep114/prism-glow/releases/latest)** · [All releases](https://github.com/Deepsleep114/prism-glow/releases) · [Install](#install) · [Usage](#token-usage)
 
-**v0.1.1**　Prism Glow is now Wallpaper Codex Engine. Your settings, wallpaper library and **Codex (Prism)** shortcut carry over. [See what changed](CHANGELOG.md)
+Prism Glow is now **Wallpaper Codex Engine**. Your settings, wallpaper library and **Codex (Prism)** shortcut carry over. [Changelog](CHANGELOG.md)
 
 > **[Wallpaper Engine integration](#wallpaper-engine)**
 >
@@ -20,7 +20,7 @@ Bring your **Wallpaper Engine** library to the Codex desktop app for Windows. Se
 
 Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.
 
-1. Download [prism-glow-main.zip](https://github.com/Deepsleep114/prism-glow/archive/refs/heads/main.zip). Extract the entire ZIP into a folder you plan to keep.
+1. Open the [latest release](https://github.com/Deepsleep114/prism-glow/releases/latest). Under **Assets**, download the file ending in `-Windows.zip` and extract it into a folder you plan to keep.
 2. Double-click **Install.cmd**, review the prompt, type **Y** and press Enter. The installer creates a Start menu shortcut and sets up automatic launch at sign-in for your Windows account. No npm dependencies are required.
 3. Save your work and quit Codex completely from the system tray. Launch **Codex (Prism)** from the Start menu.
 4. Press **Alt + Shift + P** to open the panel. Pin it to adjust settings while you chat. To switch the panel to English, choose **System → Language → EN**.
