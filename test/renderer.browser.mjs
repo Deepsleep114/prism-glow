@@ -5293,3 +5293,173 @@ test('heatmap flushes dirty counts on a peer pause but never restores a peer cle
   await a.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   assert.equal(await heatDays(c),null);
 });
+
+test('renderer follows a new host root without duplicating the dock or losing media',async t=>{
+  const cfg={wallpaper:{enabled:true,scene:'aurora'},mascot:{enabled:false},ripple:'off'};
+  const p=await fixture(t,cfg);
+  p.setDefaultTimeout(4500);
+  await p.evaluate(markup=>{
+    window.originalDock=document.getElementById('codex-prism-dock-host');
+    window.originalMedia=document.querySelector('.cp-wp-media');
+    window.freshRoot=()=>new DOMParser().parseFromString(markup,'text/html').getElementById('root');
+    document.getElementById('root').replaceWith(freshRoot());
+  },html);
+  const ready=()=>p.waitForFunction(()=>document.querySelectorAll('#root .cp-glass-light').length===1 &&
+    document.querySelectorAll('#root .cp-atmosphere').length===1);
+  await ready();
+  await p.evaluate(()=>document.getElementById('root').remove());
+  await p.locator('#codex-prism-lens-defs').waitFor({state:'detached'});
+  await p.evaluate(()=>document.body.append(freshRoot()));
+  await ready();
+  await p.evaluate(script=>{
+    Function('location',script)({ protocol:'app:',host:'-',pathname:'/index.html',search:'' });
+    const sel='[data-composer-surface-variant]';
+    document.querySelector(sel).replaceWith(freshRoot().querySelector(sel));
+  },compileRuntimeBundle(cfg).script);
+  await ready();
+  assert.equal(await p.locator('#codex-prism-dock-host').count(),1);
+  assert.equal(await p.evaluate(()=>originalDock.isConnected && originalMedia.isConnected),true);
+  await p.evaluate(()=>window.__codexPrismDispose());
+  assert.equal(await p.locator('.cp-glass-light,.cp-atmosphere,#codex-prism-dock-host').count(),0);
+});
+
+test('renderer discards copied decorations when the desktop clones a live root',async t=>{
+  const p=await (await taskWindows(t,heatHome))('index');
+  await enableHeat(p);
+  await heatWait(p,0);
+  const counts=()=>p.evaluate(()=>['.cp-atmosphere','.cp-glass-light','#codex-prism-mascot-host',
+    '#codex-prism-heatmap'].map(selector=>document.querySelectorAll('#root '+selector).length));
+  assert.deepEqual(await counts(),[1,1,1,1]);
+  for(let i=1;i<=2;i++){
+    await p.evaluate(async()=>{
+      const root=document.getElementById('root');
+      root.replaceWith(root.cloneNode(true));
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    assert.deepEqual(await counts(),[1,1,1,1]);
+    await heatReport(p,'same-view',i*20,20);
+    await heatWait(p,i*20);
+  }
+  await p.evaluate(()=>window.__codexPrismDispose());
+  assert.deepEqual(await counts(),[0,0,0,0]);
+});
+
+test('wallpaper light checks focus before scheduling and painting, including preference changes',async t=>{
+  const cfg={blurSaver:true,mascot:{enabled:false},wallpaper:{enabled:true,scene:'aurora',pointerLight:true}};
+  const p=await fixture(t,cfg);
+  p.setDefaultTimeout(4000);
+  const lit=()=>p.locator('.glow-halo[data-lit]').count();
+  const settle=()=>p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  await p.evaluate(()=>{
+    window.focused=true;
+    Object.defineProperty(document,'hasFocus',{value:()=>focused});
+    window.moveHalo=(pointerType='mouse')=>window.dispatchEvent(new PointerEvent('pointermove',{pointerType,clientX:500,clientY:240}));
+    moveHalo(); window.focused=false;
+  });
+  await settle();
+  assert.equal(await lit(),0);
+  await p.evaluate(()=>{window.dispatchEvent(new Event('blur')); moveHalo();});
+  await settle();
+  assert.equal(await lit(),0);
+  await hostPatch(p,{...cfg,blurSaver:false});
+  await p.evaluate(()=>moveHalo());
+  await settle();
+  assert.equal(await lit(),1);
+  await p.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    moveHalo();
+  });
+  await settle();
+  assert.equal(await lit(),0);
+  await p.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    moveHalo();
+  });
+  await settle();
+  assert.equal(await lit(),1);
+  await hostPatch(p,cfg);
+  assert.equal(await lit(),0);
+  await p.evaluate(()=>{window.focused=true;window.dispatchEvent(new Event('focus'));moveHalo('touch');});
+  await settle();
+  assert.equal(await lit(),0);
+  await p.evaluate(()=>moveHalo());
+  await settle();
+  assert.equal(await lit(),1);
+});
+
+test('glass highlight stays at the pointer through CSS zoom changes',async t=>{
+  const p=await fixture(t,{ripple:'off'});
+  p.setDefaultTimeout(4000);
+  const light=p.locator('.cp-glass-light');
+  for (const zoom of [1.25,1.5,.8,1]) {
+    await light.evaluate((el,z)=>el.parentElement.style.zoom=z,zoom);
+    const r=await light.boundingBox();
+    const x=Math.round(r.x+r.width*.46), y=Math.round(r.y+r.height*.25);
+    await p.mouse.move(x,y);
+    await p.waitForFunction(({x,y})=>{
+      const n=document.querySelector('.cp-glass-light');
+      const box=n.getBoundingClientRect(),z=n.currentCSSZoom||1;
+      const v=key=>parseFloat(n.style.getPropertyValue('--cp-'+key));
+      return v('hot')===1 && Math.abs(box.x+v('x')*z-x)<=1 && Math.abs(box.y+v('y')*z-y)<=1;
+    },{x,y});
+  }
+});
+
+test('usage replies during a clear dialog preserve focus and unblock the read button',async t=>{
+  const p=await (await taskWindows(t))('index');
+  p.setDefaultTimeout(4500);
+  await p.evaluate(()=>{
+    window.__codexPrismHostCall=raw=>{
+      const msg=JSON.parse(raw);
+      if (msg.type==='glowUsage') window.scanId=msg.id;
+    };
+    localStorage.setItem('codex-prism:heat-days-v1','{"2026-06-15":[43,1]}');
+    const set=window.setTimeout;
+    window.setTimeout=(fn,ms,...rest)=>{
+      if(ms===65000)window.expireScan=fn;
+      return set(fn,ms,...rest);
+    };
+  });
+  await p.keyboard.press('Alt+Shift+p');
+  await p.locator('[data-tab=usage]').click();
+  const button=name=>p.getByRole('button',{name,exact:true});
+  const ask=async()=>{
+    await button('读取本机用量').click();
+    await button('清空记录').click();
+    await p.locator('[role=alertdialog]').waitFor({state:'visible'});
+  };
+  await ask();
+  await p.evaluate(()=>{
+    const totals={input:100,output:20,cached:60,reasoning:5,requests:3};
+    const models=[{...totals,name:'Other models',overflow:true}];
+    const spans=[1,7,30].map(days=>({days,totals,models,trend:[...Array(days-1).fill(0),120]}));
+    window.__codexPrismGlowUsage(scanId,{at:Date.now(),spans});
+  });
+  assert.equal(await button('取消').evaluate(n=>n.matches(':focus')),true);
+  await button('取消').click();
+  assert.deepEqual(await p.locator('.glow-total').allInnerTexts(),['120']);
+  assert.equal(await button('刷新').isEnabled(),true);
+  assert.equal(await p.locator('.glow-model-line strong').innerText(),'其他模型');
+  assert.match(await p.locator('.glow-model summary').getAttribute('title'),/3 次响应/);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('codex-prism:heat-days-v1')),'{"2026-06-15":[43,1]}');
+  await button('清除本次结果').click();
+  await ask();
+  await p.evaluate(()=>window.__codexPrismGlowUsage(scanId,{error:'read'}));
+  await p.keyboard.press('Escape');
+  assert.match(await p.locator('.glow-intro').innerText(),/读取失败/);
+  assert.equal(await button('读取本机用量').isEnabled(),true);
+  await ask();
+  await p.evaluate(()=>expireScan());
+  await button('确认清空').click();
+  assert.match(await p.locator('.glow-intro').innerText(),/读取失败/);
+  assert.equal(await button('读取本机用量').isEnabled(),true);
+  await ask();
+  await p.keyboard.press('Alt+Shift+p');
+  await p.evaluate(()=>window.__codexPrismGlowUsage(scanId,{error:'read'}));
+  await p.keyboard.press('Alt+Shift+p');
+  assert.equal(await p.locator('[role=alertdialog]').count(),0);
+  assert.doesNotMatch(await p.locator('.glow-intro').innerText(),/读取失败/);
+  assert.equal(await button('读取本机用量').isEnabled(),true);
+});

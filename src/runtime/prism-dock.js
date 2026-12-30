@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-26 by jayjay9191. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for Wallpaper Engine support. */
@@ -51,7 +52,9 @@ function mountPrismDock() {
       render();
     },
   };
-  const usage=glowUsage(ui,()=>open && activeTab==='usage' && !confirmNode);
+  // A dialog blocks new reads, but replies can refresh the inert page
+  // underneath it without rebuilding the dialog or moving its focus.
+  const usage=glowUsage(ui,()=>open && activeTab==='usage',()=>!!confirmNode);
   win.__codexPrismGlowUsage=usage.complete;
   const observer = new ResizeObserver(schedulePosition);
   const watchedBars=new Set();

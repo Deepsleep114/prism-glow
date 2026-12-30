@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Obsidian Prism © 2026 RMvdesi · GPL-3.0-only · RMvdesi/obsidian-prism @ 7a8f205
  * Adapted for Codex Prism, 2026-12-14. Private renderer scope and Codex DOM bindings. */
 const bondCore = (function (G) {
@@ -76,28 +77,29 @@ const bondCore = (function (G) {
     const base = emptyRaw();
     try {
       const raw = st?.getItem?.(STORAGE_KEY);
-      if (typeof raw !== 'string' || !raw) return base;
+      // Only a genuinely absent item can initialize a new profile.
+      if (raw === null) return base;
+      if (typeof raw !== 'string') return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.v !== 1) return base;
+      const object = value => value && typeof value === 'object' && !Array.isArray(value);
+      if (parsed?.v !== 1 || !object(parsed.pets) || !object(parsed.codex)) return null;
       for (const sp of PET_SPECIES) {
         const xp = Number(parsed.pets?.[sp]?.xp);
         if (isFin(xp) && xp > 0) base.pets[sp].xp = Math.floor(xp);
       }
-      if (parsed.codex && typeof parsed.codex === 'object' && !Array.isArray(parsed.codex)) {
-        for (const [id, rec] of Object.entries(parsed.codex)) {
-          if (!hasOwn(CODEX_BY_ID, id) || !rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
-          const nRaw = Number(rec.n), n = isFin(nRaw) && nRaw > 0 ? Math.floor(nRaw) : 0;
-          const allowed = CODEX_BY_ID[id].species, p = [];
-          if (Array.isArray(rec.p)) {
-            for (const item of rec.p) {
-              const sp = normalizeSpecies(item);
-              if (sp && (!allowed || allowed.includes(sp)) && !p.includes(sp)) p.push(sp);
-            }
+      for (const [id, rec] of Object.entries(parsed.codex)) {
+        if (!hasOwn(CODEX_BY_ID, id) || !object(rec)) continue;
+        const nRaw = Number(rec.n), n = isFin(nRaw) && nRaw > 0 ? Math.floor(nRaw) : 0;
+        const allowed = CODEX_BY_ID[id].species, p = [];
+        if (Array.isArray(rec.p)) {
+          for (const item of rec.p) {
+            const sp = normalizeSpecies(item);
+            if (sp && (!allowed || allowed.includes(sp)) && !p.includes(sp)) p.push(sp);
           }
-          if (n > 0 || p.length > 0) base.codex[id] = { n, p };
         }
+        if (n > 0 || p.length > 0) base.codex[id] = { n, p };
       }
-    } catch {}
+    } catch { return null; }
     return base;
   }
 
@@ -111,59 +113,61 @@ const bondCore = (function (G) {
     return { v: 1, pets, codex };
   }
 
-  const LIVE_STORES = typeof WeakMap === 'function' ? new WeakMap() : null;
-
-  function mergeDeltasInto(base, deltas) {
-    for (const d of deltas) {
-      for (const sp of Object.keys(d.pets)) {
-        if (base.pets[sp]) base.pets[sp].xp += d.pets[sp];
-      }
-      for (const id of Object.keys(d.codex)) {
-        const c = d.codex[id];
-        const tgt = base.codex[id] || (base.codex[id] = { n: 0, p: [] });
-        tgt.n += c.n;
-        for (const sp of c.p) if (!tgt.p.includes(sp)) tgt.p.push(sp);
-      }
+  // A companion stage may be rebuilt while storage is unavailable. Keep only
+  // the bounded counters, never the old stage, its timers or its listeners.
+  const pendingByStorage = new WeakMap();
+  function pendingFor(st) {
+    let pending = pendingByStorage.get(st);
+    if (!pending) {
+      pending = { pets: Object.create(null), codex: Object.create(null), saved: emptyRaw(), dirty: false };
+      if (st) pendingByStorage.set(st, pending);
+    }
+    return pending;
+  }
+  function mergeDeltasInto(base, pending) {
+    for (const sp of Object.keys(pending.pets)) {
+      if (base.pets[sp]) base.pets[sp].xp += pending.pets[sp];
+    }
+    for (const id of Object.keys(pending.codex)) {
+      const c = pending.codex[id];
+      const tgt = base.codex[id] || (base.codex[id] = { n: 0, p: [] });
+      tgt.n += c.n;
+      for (const sp of c.p) if (!tgt.p.includes(sp)) tgt.p.push(sp);
     }
     return base;
   }
 
+  function snapshot(st, pending) {
+    // The last good read is for display only. A commit must read again.
+    pending.saved = parseRaw(st) ?? pending.saved;
+    return mergeDeltasInto(cloneSnapshot(pending.saved), pending);
+  }
+
   function readSnapshot(win, opts) {
     const st = resolveStorage(win, opts);
-    const base = parseRaw(st);
-    const active = st && LIVE_STORES ? LIVE_STORES.get(st) : null;
-    if (active && active.size) mergeDeltasInto(base, [...active].map((s) => s.getDeltas()));
-    return cloneSnapshot(base);
+    return snapshot(st, pendingFor(st));
   }
 
   function createBondStore(win, opts = {}) {
     const st = resolveStorage(win, opts);
     const getNow = isFn(opts.nowFn) ? opts.nowFn : () => Date.now();
     const doc = opts.document || win?.document || null;
-    let state = parseRaw(st);
-    const deltaPets = Object.create(null);
-    const deltaCodex = Object.create(null);
+    const pending = pendingFor(st);
+    const { pets: deltaPets, codex: deltaCodex } = pending;
+    const getSnapshot = () => snapshot(st, pending);
     const lastByKey = new Map();
-    let dirty = false, saveTimer = 0, disposed = false;
-
-    const resetDeltas = () => {
+    let retries = 0, saveTimer = 0, disposed = false;
+    const writeNow = () => {
+      const latest = parseRaw(st);
+      if (!latest) return false;
+      try {
+        st.setItem(STORAGE_KEY, JSON.stringify(mergeDeltasInto(latest, pending)));
+      } catch { return false; }
+      pending.saved = latest;
       for (const k of Object.keys(deltaPets)) delete deltaPets[k];
       for (const k of Object.keys(deltaCodex)) delete deltaCodex[k];
-    };
-    const getDeltas = () => ({ pets: deltaPets, codex: deltaCodex });
-    const regEntry = { getDeltas };
-    if (st && LIVE_STORES) {
-      let set = LIVE_STORES.get(st);
-      if (!set) { set = new Set(); LIVE_STORES.set(st, set); }
-      set.add(regEntry);
-    }
-    const writeNow = () => {
-      try {
-        const latest = mergeDeltasInto(parseRaw(st), [getDeltas()]);
-        state = latest;
-        resetDeltas();
-        st?.setItem?.(STORAGE_KEY, JSON.stringify({ v: 1, pets: state.pets, codex: state.codex }));
-      } catch {}
+      pending.dirty = false;
+      return true;
     };
     const clearTimer = (id) => {
       if (!id) return 0;
@@ -172,19 +176,19 @@ const bondCore = (function (G) {
     };
     const flush = () => {
       saveTimer = clearTimer(saveTimer);
-      if (!dirty) return false;
-      dirty = false;
-      writeNow();
-      return true;
+      if (!pending.dirty) return false;
+      if (writeNow()) return true;
+      if (!disposed && retries < 2) scheduleSave(5000 * ++retries);
+      return false;
     };
-    const scheduleSave = () => {
-      dirty = true;
+    const scheduleSave = (delay = 2500) => {
       saveTimer = clearTimer(saveTimer);
-      if (typeof setTimeout === 'function') {
-        saveTimer = setTimeout(() => { saveTimer = 0; if (dirty) { dirty = false; writeNow(); } }, 2500);
+      if (st && typeof setTimeout === 'function') {
+        saveTimer = setTimeout(flush, delay);
         if (saveTimer && isFn(saveTimer.unref)) saveTimer.unref();
       }
     };
+    if (pending.dirty) scheduleSave();
     const emitUpdate = (detail) => {
       if (isFn(opts.onChange)) try { opts.onChange(detail); } catch {}
       try {
@@ -192,14 +196,11 @@ const bondCore = (function (G) {
         if (CEv && isFn(win?.dispatchEvent)) win.dispatchEvent(new CEv(EVENT_NAME, { detail }));
       } catch {}
     };
-    const getSnapshot = () => {
-      const hasD = Object.keys(deltaPets).length || Object.keys(deltaCodex).length;
-      return hasD ? cloneSnapshot(mergeDeltasInto(parseRaw(st), [getDeltas()])) : cloneSnapshot(state);
-    };
 
     const record = (entryId, speciesOrList = [], nowMs) => {
       const item = hasOwn(CODEX_BY_ID, entryId) ? CODEX_BY_ID[entryId] : null;
       if (!item || disposed) return { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUpSpecies: [], grantedBySpecies: {} };
+      const state = getSnapshot();
       const tNow = nowMs !== undefined && isFin(Number(nowMs)) ? Number(nowMs) : getNow();
       const rec = state.codex[entryId] || (state.codex[entryId] = { n: 0, p: [] });
       const dRec = deltaCodex[entryId] || (deltaCodex[entryId] = { n: 0, p: [] });
@@ -225,9 +226,11 @@ const bondCore = (function (G) {
         }
         if (resolveBondLevel(pet.xp).lv > prevLv) leveledUpSpecies.push(sp);
       }
+      pending.dirty = true;
+      retries = 0;
       scheduleSave();
       const res = { ok: true, entryId, xpGained, discoveredNew, leveledUpSpecies, grantedBySpecies };
-      emitUpdate({ ...res, snapshot: getSnapshot() });
+      emitUpdate({ ...res, snapshot: state });
       return res;
     };
 
@@ -240,10 +243,6 @@ const bondCore = (function (G) {
       if (disposed) return;
       disposed = true;
       flush();
-      if (st && LIVE_STORES) {
-        const set = LIVE_STORES.get(st);
-        if (set) { set.delete(regEntry); if (!set.size) LIVE_STORES.delete(st); }
-      }
       if (doc && isFn(doc.removeEventListener)) try { doc.removeEventListener('visibilitychange', onVis); } catch {}
       if (win && isFn(win.removeEventListener)) try { win.removeEventListener('pagehide', onHide); } catch {}
     };

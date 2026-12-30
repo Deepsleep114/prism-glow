@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-24 by jjj-n. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-23 by XiGuaOhh. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for v0.3.11. */
@@ -28,7 +29,7 @@ function mountConversation() {
     } else if (!sleeping) resume();
     syncDrift();
   }
-  const host = doc.getElementById('root');
+  let host = doc.getElementById('root');
   let resting=false;
   const readingClock=mountReadingClock(reading=>{
     paper.reading(reading);
@@ -368,7 +369,7 @@ function mountConversation() {
   function scan() {
     rescanId = 0;
     if (disposed || sleeping) return;
-    const candidates = config.enabled ? [...host.querySelectorAll(composerSel)] : [];
+    const candidates = host && config.enabled ? [...host.querySelectorAll(composerSel)] : [];
     const visible = candidates.filter(el => {
       if (el.closest('[role="dialog"]') || inactiveSurface(el)) return false;
       const r = el.getBoundingClientRect();
@@ -507,10 +508,40 @@ function mountConversation() {
       }
     }
   });
-  const observe=()=>observer.observe(host, {childList:true,subtree:true,attributes:true,
+  const observe=()=>host && observer.observe(host, {childList:true,subtree:true,attributes:true,
     attributeFilter:['data-app-action-sidebar-thread-selected','data-app-shell-active-page','aria-label','data-composer-placement','data-composer-rail-placement','data-stop-response','data-turn-status',
       'data-final-response','data-turn-error','data-response-error','data-tool-kind','data-test-status','data-changed-file-count',
       'data-approval-pending','data-approval-request','data-approval-prompt','data-content-search-turn-key','data-turn-id']});
+  // The desktop can replace #root while our dock and media survive on body.
+  // Watch its parent chain, not the transcript. A normal scan releases the
+  // old composer and binds the new one, even if the swap spans two frames.
+  let hostParent;
+  const rootChanges=new MutationObserver(()=>{
+    const next=doc.getElementById('root');
+    if(disposed || (next===host && next?.parentElement===hostParent))return;
+    observer.disconnect();
+    host=next;
+    // A cloned tree carries our old decorations without their controllers.
+    // Leave live descendants untouched if the editor itself was just moved.
+    if(host && !host.contains(composer)) {
+      const copies='div.cp-atmosphere[aria-hidden=true],#codex-prism-mascot-host.cp-dual-stage,'+
+        '#codex-prism-heatmap.cp-heat,'+composerSel+' > :is(span.cp-usage[role=group],svg.cp-task-flow[aria-hidden=true])';
+      for (const copy of host.querySelectorAll(copies)) if(copy!==layer)copy.remove();
+    }
+    watchRoot();
+    if(!sleeping)observe();
+    dock?.schedulePosition();
+    caret.apply();
+    scheduleScan();
+  });
+  function watchRoot(){
+    rootChanges.disconnect();
+    hostParent=host?.parentElement;
+    if(!host) return rootChanges.observe(doc.body,{childList:true,subtree:true});
+    for(let parent=hostParent;parent && parent!==de;parent=parent.parentElement)
+      rootChanges.observe(parent,{childList:true});
+  }
+  watchRoot();
   observe();
   listen(doc,'pointermove',onPointer,{passive:true});
   listen(doc,'pointerdown', ev => {
@@ -596,6 +627,6 @@ function mountConversation() {
   return {
     apply:refresh, preview:feedback.preview,
     tintChanged() { rim?.refreshWpSpec(); sky?.invalidate(); glyphs?.invalidate(); wake(280); },
-    destroy(){ readingClock.stop(); release(); },
+    destroy(){ rootChanges.disconnect(); readingClock.stop(); release(); },
   };
 }

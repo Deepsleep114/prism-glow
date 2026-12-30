@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · 2026-12-14
  * A rounded lens bends the backdrop, never the text, attachments or controls.
  * R and G store the offset along the local surface normal. A neutral centre
@@ -132,14 +133,16 @@ function mountLiquidGlass(pacer, deferring) {
     if (!pointer || !specular || !box?.isConnected) return;
     if (now-paintedAt<pacer.gap(now)) {frame=requestAnimationFrame(paint);return;}
     paintedAt=now;
-    const r=box.getBoundingClientRect();
+    // Pointer coordinates and the DOMRect are in viewport units. Gradients
+    // and their falloff are in the highlight's local (unzoomed) CSS pixels.
+    const r=specular.getBoundingClientRect(), zoom=specular.currentCSSZoom || 1;
     const x=pointer.x-r.x, y=pointer.y-r.y;
-    const gap=Math.hypot(Math.max(-x,0,x-r.width),Math.max(-y,0,y-r.height));
+    const gap=Math.hypot(Math.max(-x,0,x-r.width),Math.max(-y,0,y-r.height))/zoom;
     const s=specular.style;
     if (gap>=125) { s.removeProperty('--cp-hot'); return; }
     s.setProperty('--cp-hot',(1-gap/125).toFixed(2));
-    s.setProperty('--cp-x',Math.round(x)+'px');
-    s.setProperty('--cp-y',Math.round(y)+'px');
+    s.setProperty('--cp-x',Math.round(x/zoom)+'px');
+    s.setProperty('--cp-y',Math.round(y/zoom)+'px');
   }
   function move(e) {
     if (!box || !moving() || e.pointerType==='touch') return;

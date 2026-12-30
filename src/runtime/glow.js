@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · 2026-12-28
  * Dock views, in-memory usage snapshot and a pointer-responsive wallpaper. */
 const glowPresets = [
@@ -32,6 +33,7 @@ function mountGlowLight() {
   const halo=el('div','glow-halo');
   halo.setAttribute('aria-hidden','true');
   let enabled=false, pending=0, x=0,y=0;
+  const paused=()=>doc.hidden || (config.blurSaver && !doc.hasFocus());
   function hide() {
     if (pending) cancelAnimationFrame(pending);
     pending=0;
@@ -47,11 +49,12 @@ function mountGlowLight() {
     enabled=false;
   }
   function move(e) {
-    if (doc.hidden || e.pointerType==='touch') return;
+    if (e.pointerType==='touch' || paused()) return;
     x=e.clientX; y=e.clientY;
     if (!pending) pending=requestAnimationFrame(()=>{
       pending=0;
       if (!enabled || !halo.isConnected) return;
+      if (paused()) return hide();
       halo.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%)';
       setAttr(halo,'data-lit','1');
     });
@@ -60,6 +63,7 @@ function mountGlowLight() {
     if (!layer || !wp.pointerLight || !moving() || config.performanceMode ||
         !config.enabled || !config.intensity) { if (enabled) remove(); return; }
     if (halo.parentNode!==layer) layer.append(halo);
+    if (paused()) hide();
     if (enabled) return;
     enabled=true;
     win.addEventListener('pointermove',move,{passive:true});
@@ -82,7 +86,7 @@ function glowLightCard(wp,update) {
 
 // No continuous reading. One trusted click requests one snapshot. Closing the
 // panel drops the snapshot, including any delayed reply from a previous scan.
-function glowUsage(ui,isVisible) {
+function glowUsage(ui,isVisible,isConfirming) {
   let snapshot=null, pending='', timer, failed=false, range=7;
   function forget() {
     snapshot=null; pending=''; failed=false;
@@ -97,7 +101,7 @@ function glowUsage(ui,isVisible) {
     if (isVisible()) ui.refresh();
   }
   function scan(event) {
-    if (pending || !(event instanceof MouseEvent) || !event.isTrusted || !isVisible() ||
+    if (pending || !(event instanceof MouseEvent) || !event.isTrusted || !isVisible() || isConfirming() ||
         disposed || !event.currentTarget.isConnected) return;
     const id=pending=win.crypto.randomUUID?.() ??
       Array.from(win.crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -124,14 +128,16 @@ function glowUsage(ui,isVisible) {
     const colors=['var(--accent)','#39b9a0','#9074dd','#e39857','#68a3d9','#d97c9c'];
     span.models.forEach((m,index)=>{
       const n=total(m), p=ratio(n,total(span.totals));
-      const name=m.name || text('未标注','Unspecified');
+      const name=m.overflow ? text('其他模型','Other models') : m.name || text('未标注','Unspecified');
       const bar=el('i');
       bar.style.width=(100*n/total(span.totals))+'%';
       bar.style.background=colors[index%colors.length];
       const summary=el('summary','',el('span','glow-model-line',
         el('strong','',name),el('span','',fmt(n)),el('b','',p),icon('arrow',12)),
         el('span','glow-track',bar));
-      summary.title=text('展开输入、输出与缓存明细','Expand input, output and cache');
+      summary.title=m.overflow ? text('其他模型，共计 '+fmt(m.requests)+' 次响应',
+        'Other models, '+fmt(m.requests)+(m.requests===1?' response':' responses')) :
+        text('展开输入、输出与缓存明细','Expand input, output and cache');
       summary.dataset.focus='model/'+index;
       group.append(el('details','glow-model',summary,breakdown(m)));
     });
