@@ -1662,8 +1662,11 @@ test('home ripples honor focus, visibility, reduced motion, static mode and clea
   await hide(true);await quiet();
   await hide(false);await moving();
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.waitForTimeout(200);await quiet();
+  // Media emulation can return before Chromium delivers the change event.
+  await page.locator('html[data-codex-prism-motion="off"]').waitFor({state:'attached'});
+  await quiet();
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('html[data-codex-prism-motion="ultra"]').waitFor({state:'attached'});
   await moving();
   await hostPatch(page,{performanceMode:true});
   await quiet();
@@ -2227,15 +2230,22 @@ async function taskWindows(t,markup=html,compile=compileRuntimeBundle){
 test('task clocks keep unowned short IDs inside their own view and window',async t=>{
   const open=await taskWindows(t);
   const a=await open('index'),b=await open('detached-window');
+  // These pages share a context. Step both clocks together so a slow first
+  // paint cannot push a correctly isolated new task past the one-second mark.
+  await a.clock.install({time:new Date('2026-12-15T12:00:00Z')});
+  await a.clock.pauseAt(new Date('2026-12-15T12:01:00Z'));
   await runningTab(a,'one','turn-1','正在编辑',false);
+  await a.clock.runFor(200);
   await untilTask(a,'editing');
-  await a.waitForTimeout(1410);
+  await a.clock.fastForward(1410);
+  assert.ok(await secondsInChip(a)>=1);
   await runningTab(b,'two','turn-1','正在测试',false);
+  await b.clock.runFor(230);
   await untilTask(b,'testing');
-  await b.waitForTimeout(230);
   assert.equal(await secondsInChip(b),0);
   assert.equal(await a.evaluate(()=>sent.length),0);
   await runningTab(a,'two','turn-1','正在测试',false);
+  await a.clock.runFor(230);
   await untilTask(a,'testing');
   assert.equal(await secondsInChip(a),0);
 });
@@ -4343,17 +4353,24 @@ test('heatmap requires opt-in, counts only new tokens and never copies IDs or te
   assert.equal(await p.evaluate(()=>Object.keys(localStorage).some(k=>k.includes('heat'))),false);
   await enableHeat(p);
   await heatWait(p,0);
+  const saved = total => p.waitForFunction(expected => {
+    const raw = localStorage.getItem('codex-prism:heat-days-v1');
+    return raw && Object.values(JSON.parse(raw)).some(([used]) => used === expected);
+  }, total, { timeout: 4000 });
   await heatReport(p,'private-id',9000,35,{text:'never-store-this'});
   await heatReport(p,'private-id',9000,35);
   await heatReport(p,'private-id',9040,40);
   await heatReport(p,'private-id',9010,10);
+  // Establish a real intermediate save. The presence of a storage key alone
+  // cannot prove that a later report has passed the delayed write.
+  await saved(75);
   await heatReport(p,'other-private',700,null);
   await heatReport(p,'other-private',740,40);
   await heatWait(p,115);
   const panel=p.locator(heatPanel);
   assert.equal(await panel.locator('[data-active]').textContent(),'1');
   assert.equal(await panel.locator('[data-sessions]').textContent(),'2');
-  await p.waitForFunction(()=>!!localStorage.getItem('codex-prism:heat-days-v1'));
+  await saved(115);
   assert.doesNotMatch(await p.evaluate(()=>JSON.stringify([localStorage,sent])),/private|never-store|not-tracked/);
   const daily=await p.evaluate(()=>JSON.parse(localStorage.getItem('codex-prism:heat-days-v1')));
   assert.deepEqual(Object.values(daily),[[115,2]]);

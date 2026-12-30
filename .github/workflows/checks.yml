@@ -32,8 +32,10 @@ jobs:
           package-manager-cache: false
       - name: Check privacy, assets and attribution
         run: npm.cmd run test:gates
+      # Avoid competing cold PowerShell/CIM launches across test files.
+      # The process contention tests still spawn their workers concurrently.
       - name: Run unit and integration tests
-        run: npm.cmd test
+        run: node --test --test-concurrency=1 "test/*.test.mjs"
 
   renderer:
     name: Chromium / UI and rollback
