@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $nativeCs = Join-Path $PSScriptRoot 'win-codex-native.cs'
-
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 function Emit-Json($obj) {
   $obj | ConvertTo-Json -Depth 5 -Compress
 }
@@ -39,13 +39,26 @@ function Get-PrismBrowserPath([int]$Number, [uint32]$OwnerId) {
   } finally { $response.Dispose() }
 }
 
-function Find-PrismDesktopEndpoint {
+function Find-PrismDesktopEndpoint([ref]$MainCount) {
   $name = [IO.Path]::GetFileName($app.Executable)
   $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $mains = @(foreach ($proc in (Get-CimInstance Win32_Process -Filter "Name='$name' AND SessionId=$session")) {
-    if (!$proc.CommandLine -or $proc.CommandLine -match '(?:^|\s)"?--type(?:=|\s)') { continue }
-    if (![CodexPrismNative]::IsOfficialProcess([uint32]$proc.ProcessId, $family)) { continue }
+  $candidates = @(Get-CimInstance Win32_Process -Filter "Name='$name' AND SessionId=$session" -ErrorAction Stop)
+  $helperFlag = '(?:^|\s)"?--type(?:=|\s)'
+  $primary = @($candidates | Where-Object { $_.CommandLine -notmatch $helperFlag })
+  # Verify every remaining helper only when the normal main process is absent.
+  # A failed, partial or ambiguous snapshot must keep the conservative launch guard.
+  if (!$primary.Count -and $MainCount -and $candidates.Count -eq $MainCount.Value) {
+    foreach ($proc in $candidates) {
+      if (![CodexPrismNative]::IsOfficialProcess([uint32]$proc.ProcessId, $family)) { return }
+      $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid
+      if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid) { return }
+    }
+    $MainCount.Value = 0
+    return
+  }
+  $mains = @(foreach ($proc in $primary) {
+    if (!$proc.CommandLine -or ![CodexPrismNative]::IsOfficialProcess([uint32]$proc.ProcessId, $family)) { continue }
     $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid
     if ($owner.ReturnValue -eq 0 -and $owner.Sid -eq $sid) { $proc }
   })
@@ -102,7 +115,7 @@ try {
     } catch {}
     if (!$detectedPort) {
       try {
-        $fallback = Find-PrismDesktopEndpoint
+        $fallback = Find-PrismDesktopEndpoint ([ref]$mainCount)
         if ($fallback) {
           $detectedPort = $fallback.port
           $browserPath = $fallback.path

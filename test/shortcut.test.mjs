@@ -50,6 +50,39 @@ test('Start menu installation keeps a working independent icon after Store packa
   assert.equal(path.basename(result.TargetPath).toLowerCase(),'wscript.exe');
 });
 
+test('inspect and removal leave unrelated shortcuts, arguments and redirected folders untouched',windows,t=>{
+  const {data,home,link,run,shell}=profile(t);
+  assert.equal(run('Inspect'),'missing');
+  assert.equal(run('Remove'),'missing');
+  run('Install');
+  const owned=fs.readFileSync(link);
+  for(const mutation of [
+    "$sc.TargetPath=Join-Path $env:SystemRoot 'System32/notepad.exe'",
+    "$sc.Arguments='some-other-application'",
+  ]){
+    shell(mutation+';$sc.Save()');
+    const external=fs.readFileSync(link);
+    for(const mode of ['Inspect','Install','Remove']){
+      assert.equal(run(mode),'foreign');
+      assert.deepEqual(fs.readFileSync(link),external);
+    }
+    fs.writeFileSync(link,owned);
+  }
+  const folder=path.dirname(link),redirected=path.join(home,'redirected');
+  fs.renameSync(folder,redirected);
+  fs.symlinkSync(redirected,folder,'junction');
+  assert.equal(run('Remove'),'foreign');
+  assert.deepEqual(fs.readFileSync(link),owned);
+  fs.unlinkSync(folder);
+  fs.renameSync(redirected,folder);
+  shell("$sc.IconLocation='shell32.dll,5';$sc.Save()");
+  assert.equal(run('Inspect'),'owned');
+  fs.unlinkSync(path.join(data,'LaunchCodexPrism.vbs'));
+  assert.equal(run('Remove'),'removed');
+  assert.equal(fs.existsSync(link),false);
+  assert.equal(run('Remove'),'missing');
+});
+
 test('repair migrates the old versioned icon once, without replacing user metadata or a custom icon',windows,t=>{
   const {read,run,icon,link,shell,source}=profile(t);
   assert.equal(run('Repair'),'missing');

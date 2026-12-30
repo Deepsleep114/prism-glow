@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createInterface} from 'node:readline/promises';
 import {probeCodexPackageSync} from '../src/platform/codex-env.mjs';
+import {installationPending,inspectShortcut} from '../src/platform/win-launcher.mjs';
 import {getPaths,assertNoSymlink} from '../src/config/store.mjs';
 import {BASE_VERSION,compileRuntimeBundle} from '../src/runtime/bundle-compiler.mjs';
 import {readSpectrumAsset,spectrumVideo,spectrumReading,spectrumPoster} from '../src/config/spectrum.mjs';
@@ -38,6 +39,13 @@ async function main() {
   if (!['install','uninstall','--check'].includes(cmd)) throw Error('Expected install, uninstall or --check');
   console.log('Prism Glow   v'+BASE_VERSION+'   /   Windows');
   if (cmd!=='uninstall') {
+    if (installationPending()) {
+      const warning=zh ? '上次安装中断，请在完整目录重新运行 Install.cmd。' :
+        'Previous setup was interrupted. Run Install.cmd again from the complete package.';
+      if (cmd==='--check') throw Error(warning);
+      console.warn(warning);
+    }
+    inspectShortcut();
     if (![spectrumPoster,spectrumVideo,spectrumReading].every(a=>readSpectrumAsset(a))) throw Error('Invalid media. Extract the complete ZIP.');
     compileRuntimeBundle();
     const info=probeCodexPackageSync({force:true});
@@ -58,14 +66,28 @@ async function main() {
   } finally { rl.close(); }
   backup();
   const run=spawnSync(process.execPath,[cli,cmd],{encoding:'utf8',windowsHide:true});
-  if (run.status!==0) throw Error(run.stderr?.trim() || 'Setup failed. Keep the backup and retry from the previous folder.');
-  const res=JSON.parse(run.stdout);
-  if (!res?.ok) throw Error('Operation did not complete.');
+  const res=run.stdout?.trim() ? JSON.parse(run.stdout) : null;
+  if (res?.skipped?.length) {
+    say('已保留无法确认归属的同名启动项。','Unrecognized startup entries were left untouched.');
+    for (const item of res.skipped) console.log(item);
+  }
+  if (res?.failed?.length) {
+    for (const {item,reason} of res.failed) console.error(item+' ('+reason+')');
+    throw Error(zh ? '卸载未完成。请检查以上项目和访问权限，重新运行 Uninstall.cmd。' :
+      'Uninstall incomplete. Check these entries and their permissions, then retry Uninstall.cmd.');
+  }
+  if (run.status!==0 || !res?.ok) throw Error(run.stderr?.trim() || 'Setup failed. Keep the backup and retry from the previous folder.');
   if (cmd==='install') {
     say('已安装。保存工作并从托盘完全退出 Codex，再从开始菜单打开 Codex (Prism)。',
       'Installed. Save work, quit Codex from the tray, then start Codex (Prism) from the Start menu.');
     say('按 Alt + Shift + P 打开 Prism Glow。','Press Alt + Shift + P to open Prism Glow.');
-    if (!res.autostartRegistered) say('登录启动项未注册，请使用开始菜单入口。','Sign-in startup unavailable. Use the Start menu shortcut.');
+    if (res.startup?.task==='foreign' || res.startup?.run==='foreign') {
+      say('已保留同名的外部登录启动项。','An unrelated sign-in entry with the same name was preserved.');
+    }
+    if (!res.autostartRegistered) say('未能确认登录启动项，请使用开始菜单入口。','Sign-in startup was not verified. Use the Start menu shortcut.');
+    else if (res.startup?.task==='unknown' || (res.scheduledTaskRegistered && (res.registryRunRegistered || res.startup?.failed?.includes('run')))) {
+      say('请检查登录启动项，旧入口可能仍然存在。','Check sign-in startup. A previous entry may still be present.');
+    }
   } else say('已卸载。完全退出后再用原始 Codex 快捷方式启动。','Uninstalled. Quit fully and relaunch using the official shortcut.');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -14,6 +14,7 @@ import { probeCodexCompat } from '../src/tools/probe-codex-compat.mjs';
 const {
   getScheduledTaskStatus,
   installEntrypoints,
+  prepareInstallation,
   launchCodexAndEnsureDaemon,
   startDaemonDetached,
   uninstallEntrypoints,
@@ -26,8 +27,9 @@ const cmd = args[0] || 'status';
 const flags = new Set(args.slice(1));
 
 async function cmdInstall() {
+  const install = prepareInstallation?.() ?? installEntrypoints;
   await stopDaemonAndWait();
-  const entry = installEntrypoints();
+  const entry = install();
   readConfig(); // ensure config.json exists
   await startDaemonDetached();
 
@@ -64,7 +66,9 @@ async function cmdUninstall() {
   const purge = flags.has('--purge');
   const stopRes = await stopDaemonAndWait();
   const rmRes = uninstallEntrypoints({ purge });
-  console.log(JSON.stringify({ ok: true, stop: stopRes, ...rmRes }, null, 2));
+  const ok = rmRes.ok !== false;
+  if (!ok) process.exitCode = 1;
+  console.log(JSON.stringify({ ok, stop: stopRes, ...rmRes }, null, 2));
 }
 
 async function cmdStatus() {

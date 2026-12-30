@@ -1,11 +1,12 @@
 # Codex Prism - GPL-3.0-only. Shared by setup, the dock and the portable repair tool.
 param(
-  [ValidateSet('Install','Repair')][string]$Mode = 'Repair',
+  [ValidateSet('Inspect','Install','Repair','Remove')][string]$Mode = 'Repair',
   [string]$DataRoot = (Join-Path $env:USERPROFILE '.codex-prism'),
   [string]$ShortcutPath = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Codex (Prism).lnk'),
   [string]$PackageRoot
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 function Read-ApplicationIcon {
   param([string]$Root)
@@ -58,16 +59,29 @@ function Set-PrismShortcut {
   $icon = Join-Path $DataRoot 'CodexPrism.ico'
   $exe = Join-Path $env:SystemRoot 'System32\wscript.exe'
   $arguments = '//B //NoLogo "' + $launcher + '"'
-  $exists = [IO.File]::Exists($ShortcutPath)
-  if (![IO.File]::Exists($launcher) -or (!$exists -and $Mode -eq 'Repair')) { return 'missing' }
-  foreach ($path in $DataRoot,$icon,$launcher,$ShortcutPath,[IO.Path]::GetDirectoryName($ShortcutPath)) {
-    if ((Test-Path -LiteralPath $path) -and ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)) {
-      return 'foreign'
+  # Treat a changed target, arguments or redirected parent as someone else's entry.
+  # A missing VBS after a partial uninstall must not prevent checking the shortcut.
+  $exists = $false
+  foreach ($file in $ShortcutPath,$launcher,$icon) {
+    for ($path = $file; $path; $path = [IO.Path]::GetDirectoryName($path)) {
+      try { $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop }
+      catch [System.Management.Automation.ItemNotFoundException] { continue }
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'foreign' }
+      if ($path -eq $file -and $item.PSIsContainer) { return 'foreign' }
+      if ($path -eq $ShortcutPath) { $exists = $true }
     }
   }
+  if (!$exists -and $Mode -ne 'Install') { return 'missing' }
+  if ($Mode -in 'Repair','Install' -and ![IO.File]::Exists($launcher)) { return 'missing' }
   $shell = New-Object -ComObject WScript.Shell
   $link = $shell.CreateShortcut($ShortcutPath)
   if ($exists -and ($link.TargetPath -ne $exe -or $link.Arguments -ne $arguments)) { return 'foreign' }
+  if ($Mode -eq 'Inspect') { return 'owned' }
+  if ($Mode -eq 'Remove') {
+    [IO.File]::Delete($ShortcutPath)
+    if (Test-Path -LiteralPath $ShortcutPath) { throw 'Shortcut still present' }
+    return 'removed'
+  }
   $location = $link.IconLocation
   # Prism 0.1-0.3.2 stored the absolute path of the Store package at setup time.
   $legacy = '\\OpenAI\.Codex_[^\\]+\\app\\(ChatGPT\.exe|Codex\.exe|resources\\(app|icon-chatgpt)\.ico),\s*0$'
@@ -93,8 +107,10 @@ function Set-PrismShortcut {
   }
   if ($bytes) { $link.IconLocation = "$icon,0" }
   $link.Save()
+  $saved = $shell.CreateShortcut($ShortcutPath)
+  if ($saved.TargetPath -ne $exe -or $saved.Arguments -ne $arguments) { throw 'Shortcut change not saved' }
   if (!$bytes) { return 'unavailable' }
-  if ($shell.CreateShortcut($ShortcutPath).IconLocation -ne "$icon,0") { throw 'Icon change not saved' }
+  if ($saved.IconLocation -ne "$icon,0") { throw 'Icon change not saved' }
   return 'repaired'
 }
 
