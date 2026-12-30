@@ -1,0 +1,72 @@
+name: Project checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows / Node ${{ matrix.node }}
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Check privacy, assets and attribution
+        run: npm.cmd run test:gates
+      - name: Run unit and integration tests
+        run: npm.cmd test
+
+  renderer:
+    name: Chromium / UI and rollback
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Check out the previous UI host separately
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9dda6fe13dcf9e0aefdb1616188a2a108978a61f # v0.1.0
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Playwright for the UI tests only
+        run: npm.cmd install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+      - name: Install the matching browser
+        run: node node_modules/playwright-core/cli.js install --no-shell chromium
+      - name: Exercise both renderer suites and the v0.1.0 rollback
+        env:
+          PRISM_PREVIOUS_DIR: ${{ github.workspace }}/baseline
+        run: |
+          $env:PRISM_BROWSER_PATH = node -p "require('playwright-core').chromium.executablePath()"
+          if (!$env:PRISM_BROWSER_PATH -or !(Test-Path -LiteralPath $env:PRISM_BROWSER_PATH)) {
+            throw 'Missing Playwright browser'
+          }
+          npm.cmd run test:renderer
