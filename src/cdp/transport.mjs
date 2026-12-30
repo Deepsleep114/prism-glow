@@ -1,3 +1,4 @@
+/* WCE · GPL-3.0-only · Modified 2026-12-30. Dedicated quota world in an eligible top frame. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for Wallpaper Engine support. */
 /**
  * Codex Prism — Lightweight Loopback CDP WebSocket Session (Zero External Dependencies)
@@ -139,6 +140,23 @@ export class CdpSession {
       throw new Error(detail);
     }
     return res?.result?.value;
+  }
+
+  // No main-world binding and no script on future documents. The quota
+  // companion owns this context only, not the regular WCE renderer.
+  async openQuotaWorld() {
+    const {frameTree} = await this.#request('Page.getFrameTree');
+    const frame = frameTree?.frame;
+    if (!frame?.id || frame.parentId || !isEligibleCodexTarget({
+      type:'page',url:frame.url,webSocketDebuggerUrl:this.wsUrl
+    })) throw Error('Unsupported quota frame');
+    const url = new URL(frame.url);
+    if(url.username || url.password || url.port) throw Error('Unsupported quota origin');
+    const {executionContextId} = await this.#request('Page.createIsolatedWorld', {
+      frameId:frame.id,worldName:'WCEQuotaIslandV1'
+    });
+    if (!Number.isSafeInteger(executionContextId) || executionContextId<1) throw Error('No quota world');
+    return executionContextId;
   }
 
   // Only a detached input in a separate JS world may receive a catalog video.

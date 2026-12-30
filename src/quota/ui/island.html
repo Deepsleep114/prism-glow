@@ -1,0 +1,60 @@
+<!-- WCE · Quota island · GPL-3.0-only · 2026-12-30 -->
+<section id="shell" aria-label="Codex 额度管家" data-open="false">
+  <button id="peek" type="button" aria-expanded="false" aria-controls="panel">
+    <span id="task" hidden><span id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="phase"></span><time id="elapsed"></time></span>
+    <span class="who"><span id="status" aria-hidden="true"></span><span id="alias">主号</span></span>
+    <span id="numbers"></span>
+    <svg class="ico" id="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <div id="panel" inert aria-hidden="true">
+    <div id="body">
+      <div class="line controls">
+        <div class="tabs" id="accounts" role="group" aria-label="查看账号" hidden>
+          <button type="button" data-account="0" aria-pressed="true">主号</button>
+          <button type="button" data-account="1" aria-pressed="false">副号</button>
+        </div>
+        <span id="brand"><svg aria-hidden="true" viewBox="0 0 24 22"><defs><linearGradient id="spectrum"><stop stop-color="#78eddb"/><stop offset=".5" stop-color="#bec1ff"/><stop offset="1" stop-color="#ffb9ab"/></linearGradient></defs><path fill="url(#spectrum)" d="M12 1 23 21H1Z"/><path fill="#fff" opacity=".34" d="M12 1v14L1 21Z"/><path fill="#112139" opacity=".25" d="M12 15 23 21H1Z"/></svg><span>Codex 额度</span></span>
+        <div class="line tools">
+          <time id="updated"></time>
+          <button id="refresh" type="button" title="刷新额度" aria-label="刷新额度"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11A8 8 0 1 0 18.1 17M20 5v6h-6"/></svg></button>
+          <button id="pin" type="button" title="固定面板" aria-label="固定面板" aria-pressed="false"><span data-qg-glyph><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l-1.5 3v4.5l3.5 4v1H5v-1l3.5-4V6L7 3ZM12 16v5"/></svg><span id="pinLabel">固定</span></span></button>
+          <button id="more" type="button" title="历史与隐私" aria-label="历史与隐私" aria-expanded="false" aria-controls="privacy"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/></svg></button>
+        </div>
+      </div>
+      <div id="privacy" hidden>
+        <div class="line"><strong>历史与隐私</strong><button id="back" class="minor" type="button">返回曲线</button></div>
+        <p id="where"></p>
+        <p>数据来自本机 Codex 的官方额度接口。切换查看对象不会切换登录。折线只连接连续采样，断线或重置后分段。</p>
+        <p>速度取当前周期内最近一段连续记录的均值，最多回看 1 小时。估算仅供参考。</p>
+        <p id="secondary"></p>
+        <div class="line">
+          <button type="button" id="clear" class="minor">清空两个账号的历史</button>
+          <button type="button" id="cancelClear" class="minor" hidden>取消</button>
+        </div>
+        <div id="clearStatus" role="status"></div>
+        <div class="credits">WCE · 青音液态玻璃 3.0 · GPL-3.0<br>源自 Obsidian Prism（RMvdesi）与 Codex Prism</div>
+      </div>
+      <div id="details">
+        <div class="line head">
+          <div class="legend"><strong>剩余额度</strong><select id="groups" aria-label="额度组" hidden></select></div>
+          <div class="tabs ranges" role="group" aria-label="曲线范围">
+            <button type="button" data-hours="3" aria-pressed="true">3 小时</button>
+            <button type="button" data-hours="24" aria-pressed="false">24 小时</button>
+            <button type="button" data-hours="168" aria-pressed="false">7 天</button>
+          </div>
+        </div>
+        <div id="reading" aria-hidden="true"></div>
+        <div id="plot">
+          <svg id="chart" role="img" aria-label="剩余额度曲线" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div id="empty" hidden></div>
+          <input id="scrub" aria-label="用左右方向键查看额度采样点" type="range" min="0" max="0" step="1" value="0">
+        </div>
+        <div id="cycles"></div>
+        <div id="foot" role="status">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          <span id="note"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

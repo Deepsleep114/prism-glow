@@ -1,0 +1,21 @@
+{
+  "name": "qyin-liquid-glass",
+  "version": "3.0.0",
+  "release": "https://github.com/Qyin24/qyin-liquid-glass/releases/tag/v3.0.0",
+  "artifactSha256": "31cf7c86aa04497d5302fbbe03f93205d84f5e1dc9766ed475630160a78c04c7",
+  "platform": "web",
+  "instances": {
+    "shell": "surface",
+    "pin": "button"
+  },
+  "binding": "../ui/island.js",
+  "license": "LICENSE-MIT",
+  "sha256": {
+    "button.js": "475f4083b40af62f7af9d3e0794fdb192230f6b0d9d17ac91e77b88d13df1296",
+    "core.js": "ce4befb139b563debeaa0a0028fe1f2442f5c02ce9ec81589df56ce0f4b9e4c0",
+    "glass.css": "b3fc8e3c7d087884f08c54ac113dca2a7e689a176ef035be4b283578b4457376",
+    "LICENSE-MIT": "7f1234ce6c6ffb1c8ccf42b1e24c5595da4e3545a361da378bf13d22ad8cee56",
+    "optics.js": "ab191277b7b871497c608c366db0d002956ac84983808603565f24bf754fcb00",
+    "surface.js": "baa7b849075540c7794738b11a8889b73a25e624a39264de1ac2e9784c6b36a7"
+  }
+}

@@ -1,4 +1,4 @@
-/* Prism Glow · Modified 2026-12-30 · GPL-3.0-only
+/* Prism Glow · Modified 2026-12-31 · GPL-3.0-only
  * No database, cache or remote queries. Process individual usage entries, never
  * thread totals. Only bounded, per-model counts make it back to the renderer. */
 import fs from 'node:fs/promises';
@@ -145,8 +145,9 @@ async function visit(file, stat, consume, buffer, exhausted) {
 
 // Only visit the Codex sessions/YYYY/MM/DD and archived_sessions trees.
 // Paths are never accepted from a renderer. Skip junctions and symlinks.
-export async function readLocalUsage(root, now = new Date()) {
+export async function readLocalUsage(root, now = new Date(), daysOnly = false) {
   const end = localDay(now);
+  const activity = daysOnly ? new Map() : null;
   const spans = [1, 7, 30].map((days) => ({
     days,
     totals: zero(),
@@ -182,7 +183,7 @@ export async function readLocalUsage(root, now = new Date()) {
       return;
     }
     const age = end - localDay(date);
-    if (age < 0 || age >= 30) return;
+    if (age < 0 || age >= (activity ? 3660 : 30)) return;
     const payload = obj.payload,
       u = payload?.usage,
       id = payload?.response_id;
@@ -209,6 +210,15 @@ export async function readLocalUsage(root, now = new Date()) {
       return false;
     }
     seen.add(id);
+    // Separate opt-in view for the quota companion. Do not send per-model
+    // names, file paths, response IDs, message contents or raw rows to it.
+    if (activity) {
+      const date = new Date((end - age) * 86400000).toISOString().slice(0, 10);
+      const next = (activity.get(date) || 0) + input + output;
+      if (count(next)) activity.set(date, next);
+      else invalid++;
+      return;
+    }
     const name = validName(payload.model) ? payload.model : '';
     const row = { input, output, cached, reasoning, requests: 1 };
     for (const span of spans) {
@@ -296,6 +306,11 @@ export async function readLocalUsage(root, now = new Date()) {
       await scanFile(deferred.full, deferred);
     }
   } else if (top) skipped++;
+  if (activity) return {
+    at: now.getTime(),
+    partial: partial || skipped > 0 || invalid > 0,
+    days: [...activity.keys()].sort().map((date) => ({date, count: activity.get(date)})),
+  };
   return {
     at: now.getTime(),
     partial: partial || skipped > 0 || invalid > 0,
@@ -310,19 +325,22 @@ export async function readLocalUsage(root, now = new Date()) {
   };
 }
 
-if (!isMainThread && workerData?.kind === 'glow-count') {
-  readLocalUsage(workerData.root).then(
+if (!isMainThread && ['glow-count','quota-days'].includes(workerData?.kind)) {
+  readLocalUsage(workerData.root, new Date(), workerData.kind === 'quota-days').then(
     (data) => parentPort.postMessage(data),
     () => parentPort.postMessage({ error: 'read' }),
   );
 }
 
-export function scanInWorker(root) {
+export function scanInWorker(root, {daysOnly = false, signal} = {}) {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({error:'aborted'});
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { kind: 'glow-count', root },
+      workerData: { kind: daysOnly ? 'quota-days' : 'glow-count', root },
       execArgv: [],
     });
+    const stop = () => { void worker.terminate(); };
+    signal?.addEventListener('abort', stop, {once:true});
     const timer = setTimeout(() => {
       resolve({ error: 'timeout' });
       void worker.terminate();
@@ -336,6 +354,7 @@ export function scanInWorker(root) {
       resolve({ error: 'read' });
     });
     worker.once('exit', () => {
+      signal?.removeEventListener('abort', stop);
       clearTimeout(timer);
       resolve({ error: 'read' });
     });
