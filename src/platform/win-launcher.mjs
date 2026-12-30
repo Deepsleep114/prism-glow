@@ -246,15 +246,17 @@ export function uninstallEntrypoints({ purge = false } = {}, homeDir = os.homedi
   return { ok: !failed.length, removed, failed, skipped, purged: Boolean(purge && !failed.length), taskName: TASK_NAME, shortcutPath };
 }
 
-export function startDaemonDetached(homeDir = os.homedir()) {
+export function startDaemonDetached(homeDir = os.homedir(), { requireInstalled = false } = {}) {
   if (installationPending(homeDir)) throw Error('Incomplete installation. Run Install.cmd again.');
-  const paths = ensureDataDirs(homeDir);
+  const paths = getPaths(homeDir);
   const wscriptExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
   if (!fs.existsSync(paths.daemonVbs)) {
+    if (requireInstalled) return false;
+    ensureDataDirs(homeDir);
     const daemonCmd = `"${process.execPath}" "${BIN_CLI}" daemon`;
     atomicWriteFileSync(paths.daemonVbs, buildVbsRunner(daemonCmd));
   }
-  execFileSync(wscriptExe, ['//B', '//NoLogo', paths.daemonVbs], {
+  execFileSync(wscriptExe, ['//B', '//NoLogo', assertNoSymlink(paths.daemonVbs)], {
     stdio: 'ignore',
     windowsHide: true,
     timeout: 5000,
@@ -263,8 +265,11 @@ export function startDaemonDetached(homeDir = os.homedir()) {
 
 export function launchCodexAndEnsureDaemon(homeDir = os.homedir()) {
   if (installationPending(homeDir)) throw Error('Incomplete installation. Run Install.cmd again.');
+  // Launching Codex can take seconds. Do not recreate a runner removed by a
+  // concurrent uninstall while the helper was waiting for the app.
+  const requireInstalled = fs.existsSync(getPaths(homeDir).daemonVbs);
   const launchRes = launchCodexViaHelperSync();
-  startDaemonDetached(homeDir);
+  startDaemonDetached(homeDir, { requireInstalled });
   return launchRes;
 }
 

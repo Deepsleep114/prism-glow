@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ensureDataDirs } from '../src/config/store.mjs';
-import { acquireDaemon } from '../src/daemon/ownership.mjs';
+import { acquireDaemon, withStoppedDaemon } from '../src/daemon/ownership.mjs';
 import { readExistingDaemonPid, stopDaemonAndWait } from '../src/daemon/daemon.mjs';
 
 function fixture(t) {
@@ -166,4 +166,31 @@ test('PID publication failure releases the lock and release preserves foreign ma
   fs.writeFileSync(paths.pidFile, '54321\n');
   owner.release();
   assert.equal(fs.readFileSync(paths.pidFile, 'utf8'), '54321\n');
+});
+
+test('a launch pending during setup cannot take over after release, and failed setup unlocks', async t => {
+  const { home, paths } = fixture(t);
+  let pending;
+  const stopped = await withStoppedDaemon(async status => {
+    // Finish setup exactly when the contender has observed the held lock and
+    // reached its first PID check. Its diagnostic retry must not start a daemon.
+    const read = fs.readFileSync;
+    const observed = Promise.withResolvers();
+    const probe = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+      if (file === paths.pidFile) observed.resolve();
+      return read(file, ...args);
+    });
+    try {
+      pending = acquireDaemon(home);
+      await Promise.race([observed.promise, pending]);
+    } finally { probe.mock.restore(); }
+    return status;
+  }, home);
+  assert.deepEqual(stopped, { stopped: true, wasRunning: false });
+  const late = await pending;
+  try { assert.equal(late.release, undefined); } finally { late.release?.(); }
+  await assert.rejects(withStoppedDaemon(() => { throw Error('setup failed'); }, home), /setup failed/);
+  const fresh = await acquireDaemon(home);
+  assert.equal(fresh.pid, process.pid);
+  fresh.release();
 });

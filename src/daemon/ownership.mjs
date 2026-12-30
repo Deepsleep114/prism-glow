@@ -113,14 +113,16 @@ async function publish(file, value) {
 
 export async function acquireDaemon(homeDir = os.homedir()) {
   const paths = ensureDataDirs(homeDir);
-  let unlock = await tryLock(paths.root);
-  // A simultaneous launcher can lose the race before the winner has written
-  // its PID. Allow publication, or retry if the winner failed during startup.
-  for (let retry = 0; !unlock; retry++) {
-    const pid = readExistingDaemonPid(homeDir);
-    if (pid || retry >= 10) return { pid };
-    await delay(25);
-    unlock = await tryLock(paths.root);
+  const unlock = await tryLock(paths.root);
+  if (!unlock) {
+    // An owner may still be publishing its PID. Wait for that diagnostic only.
+    // Re-contesting the lock here could revive an obsolete sign-in command
+    // immediately after an uninstall or an upgrade has released the profile.
+    for (let retry = 0; ; retry++) {
+      const pid = readExistingDaemonPid(homeDir);
+      if (pid || retry >= 10) return { pid };
+      await delay(25);
+    }
   }
   try {
     const owner = record(paths);
@@ -158,7 +160,13 @@ export async function acquireDaemon(homeDir = os.homedir()) {
   }
 }
 
-export async function stopDaemonAndWait(timeoutMs = 15000, homeDir = os.homedir()) {
+export function stopDaemonAndWait(timeoutMs = 15000, homeDir = os.homedir()) {
+  return withStoppedDaemon(status => status, homeDir, timeoutMs);
+}
+
+// Do not release the owner lock between observing shutdown and changing the
+// profile. A sign-in task can still fire while its entry is being removed.
+export async function withStoppedDaemon(operation, homeDir = os.homedir(), timeoutMs = 15000) {
   const paths = ensureDataDirs(homeDir);
   const deadline = Date.now() + timeoutMs;
   let target;
@@ -172,7 +180,8 @@ export async function stopDaemonAndWait(timeoutMs = 15000, homeDir = os.homedir(
         // We acquired the lock. A leftover modern PID is stale, even if its number is live.
         removeIfPresent(paths.pidFile);
         removeIfPresent(paths.stopFlagFile);
-        return target ? { stopped: true, wasRunning: true, pid: target.pid } : { stopped: true, wasRunning: false };
+        const status = target ? { stopped: true, wasRunning: true, pid: target.pid } : { stopped: true, wasRunning: false };
+        return await operation(status);
       }
       // A holder may still be between acquiring the lock and publishing its token.
       // If it replaces a stale record, the old request cannot affect that new token.

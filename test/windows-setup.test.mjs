@@ -6,8 +6,9 @@ import {syncBuiltinESMExports} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {getPaths} from '../src/config/store.mjs';
-import {installEntrypoints,uninstallEntrypoints,installationPending,startDaemonDetached} from '../src/platform/win-launcher.mjs';
+import {installEntrypoints,uninstallEntrypoints,installationPending,startDaemonDetached,launchCodexAndEnsureDaemon} from '../src/platform/win-launcher.mjs';
 
 const windows={skip:process.platform!=='win32'};
 
@@ -137,14 +138,19 @@ function sandbox(t) {
   const paths=getPaths(home);
   const replies={
     shortcut:'missing',
+    starts:0,
     startup:{task:'missing',run:'missing',removed:[],failed:[]},
   };
   const realExec=child.execFileSync;
   child.execFileSync=(_exe,args)=>{
+    if (path.basename(_exe)==='wscript.exe') { replies.starts++; return ''; }
     const script=path.basename(args[args.indexOf('-File')+1]);
     if(script==='win-shortcut.ps1')return args.includes('Install')?'custom':replies.shortcut;
     if(script==='win-autostart.ps1')return JSON.stringify(replies.startup);
-    if(script==='win-codex-helper.ps1')return '{"ok":true,"appId":"example","installLocation":"mock"}';
+    if(script==='win-codex-helper.ps1'){
+      if (args.includes('launch')) replies.onLaunch?.();
+      return '{"ok":true,"appId":"example","installLocation":"mock"}';
+    }
     throw Error('Unexpected process');
   };
   syncBuiltinESMExports();
@@ -156,6 +162,20 @@ function sandbox(t) {
   });
   return {home,paths,replies};
 }
+
+test('a late shortcut launch does not rebuild the runner after uninstall',windows,t=>{
+  const {home,paths,replies}=sandbox(t);
+  installEntrypoints(home);
+  replies.onLaunch=()=>assert.equal(uninstallEntrypoints({},home).ok,true);
+  launchCodexAndEnsureDaemon(home);
+  assert.equal(replies.starts,0);
+  assert.equal(fs.existsSync(paths.daemonVbs),false);
+  // A fresh, explicit CLI launch without a previous installation is still supported.
+  replies.onLaunch=null;
+  launchCodexAndEnsureDaemon(home);
+  assert.equal(replies.starts,1);
+  assert.equal(fs.existsSync(paths.daemonVbs),true);
+});
 
 test('foreign shortcut blocks setup before writes. Uninstall lists failures and retries without losing settings',windows,t=>{
   const {home,paths,replies}=sandbox(t);
@@ -225,7 +245,8 @@ test('CLI and interactive setup both return failure for partial removal and succ
   for(const file of ['bin/codex-prism.mjs','bin/setup.mjs']){
     put(file,fs.readFileSync(new URL('../'+file,import.meta.url)));
   }
-  put('src/config/store.mjs','export const getPaths=()=>({root:process.cwd()}),assertNoSymlink=x=>x,readConfig=0,readRuntimeState=0;');
+  put('src/config/store.mjs','export const getPaths=()=>({root:process.cwd()}),assertNoSymlink=x=>x,readConfig=0,readRuntimeState=0,validateExistingConfig=()=>null;');
+  put('src/daemon/ownership.mjs','export const withStoppedDaemon=fn=>fn({stopped:true});');
   put('src/daemon/daemon.mjs','export const readExistingDaemonPid=0,runDaemon=0,stopDaemonAndWait=()=>({stopped:true});');
   put('src/platform/codex-env.mjs','export const discoverActiveCodexEndpoint=0,probeCodexPackage=0,probeCodexPackageSync=0;');
   put('src/tools/probe-codex-compat.mjs','export const probeCodexCompat=0;');
@@ -252,4 +273,72 @@ test('CLI and interactive setup both return failure for partial removal and succ
   const check=run('setup',0,'--check');
   assert.equal(check.status,1);
   assert.match(check.stderr,/Install\.cmd/);
+});
+
+test('setup preflight protects old launchers and uninstall excludes a simultaneous login daemon',windows,t=>{
+  const parent=fs.realpathSync(os.tmpdir());
+  const home=fs.mkdtempSync(path.join(parent,'prism-setup-lock-'));
+  const paths=getPaths(home);
+  t.after(()=>{
+    assert.equal(path.dirname(fs.realpathSync(home)),parent);
+    fs.rmSync(home,{recursive:true,force:true});
+  });
+  const probe=path.join(home,'login.mjs'),guard=path.join(home,'guard.mjs');
+  const ownership=new URL('../src/daemon/ownership.mjs',import.meta.url);
+  fs.writeFileSync(probe,[
+    'import {acquireDaemon} from '+JSON.stringify(ownership)+';',
+    'const lease=await acquireDaemon('+JSON.stringify(home)+');',
+    "console.log(lease.release ? 'entered' : 'blocked');",
+    'lease.release?.();',
+  ].join('\n'));
+  // Run the real CLI, store and lock. No Windows command or desktop app is run.
+  fs.writeFileSync(guard,[
+    "import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';",
+    "import child from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';",
+    'const home='+JSON.stringify(home)+';',
+    "if(os.homedir()!==home) throw Error('Test profile not isolated');",
+    'const run=child.execFileSync;',
+    "const block=()=>{throw Error('External commands disabled')};",
+    'child.execFile=child.spawnSync=child.spawn=child.exec=child.execSync=globalThis.fetch=block;',
+    'child.execFileSync=(_exe,args)=>{',
+    "  const file=path.basename(args[args.indexOf('-File')+1]);",
+    "  if(file==='win-shortcut.ps1') return args.includes('Install')?'repaired':'missing';",
+    "  if(file==='win-codex-helper.ps1') return JSON.stringify({ok:true,installLocation:'fixture'});",
+    "  if(file==='win-autostart.ps1' && args.includes('Remove')){",
+    "    const out=run(process.execPath,[path.join(home,'login.mjs')],{windowsHide:true,timeout:5000});",
+    "    fs.writeFileSync(path.join(home,'result'),out);",
+    "    return JSON.stringify({task:'missing',run:'missing',failed:[],removed:[]});",
+    '  }',
+    '  return block();',
+    '};',
+    'syncBuiltinESMExports();',
+  ].join('\n'));
+  const env={...process.env,USERPROFILE:home,HOME:home,APPDATA:home,LOCALAPPDATA:home,
+    PRISM_AUDIT_HOME:home,CODEX_HOME:path.join(home,'.codex')};
+  const run=(name,mode)=>child.spawnSync(process.execPath,[
+    '--import',pathToFileURL(guard).href,fileURLToPath(new URL('../bin/'+name+'.mjs',import.meta.url)),mode,
+  ],{cwd:home,env,encoding:'utf8',windowsHide:true,timeout:12000});
+  const clean=run('setup','--check');
+  assert.equal(clean.status,0,clean.stderr);
+  assert.equal(fs.existsSync(paths.root),false);
+  fs.mkdirSync(paths.root);
+  fs.writeFileSync(paths.configFile,'{"language":');
+  fs.writeFileSync(paths.daemonVbs,'old launcher');
+  fs.writeFileSync(paths.pidFile,'invalid stale PID');
+  for (const [name,mode] of [['setup','--check'],['codex-prism','install']]) {
+    const result=run(name,mode);
+    assert.equal(result.status,1);
+    assert.match(result.stderr,/config\.json/);
+    assert.equal(fs.readFileSync(paths.daemonVbs,'utf8'),'old launcher');
+    assert.equal(fs.readFileSync(paths.pidFile,'utf8'),'invalid stale PID');
+    assert.equal(fs.readFileSync(paths.configFile,'utf8'),'{"language":');
+  }
+  // A damaged config must not prevent removal. Concurrent login cannot enter
+  // between the stop check and removal of the old PID and launcher files.
+  const removed=run('codex-prism','uninstall');
+  assert.equal(removed.status,0,removed.stderr);
+  assert.equal(JSON.parse(removed.stdout).ok,true);
+  assert.equal(fs.readFileSync(path.join(home,'result'),'utf8').trim(),'blocked');
+  assert.equal(fs.existsSync(paths.daemonVbs),false);
+  assert.equal(fs.readFileSync(paths.configFile,'utf8'),'{"language":');
 });

@@ -6,8 +6,9 @@
  * Licensed under GPL-3.0-only
  */
 import fs from 'node:fs';
-import { getPaths, readConfig, readRuntimeState } from '../src/config/store.mjs';
+import { getPaths, readConfig, readRuntimeState, validateExistingConfig } from '../src/config/store.mjs';
 import { readExistingDaemonPid, runDaemon, stopDaemonAndWait } from '../src/daemon/daemon.mjs';
+import { withStoppedDaemon } from '../src/daemon/ownership.mjs';
 import { discoverActiveCodexEndpoint, probeCodexPackage } from '../src/platform/codex-env.mjs';
 import { probeCodexCompat } from '../src/tools/probe-codex-compat.mjs';
 
@@ -27,11 +28,15 @@ const cmd = args[0] || 'status';
 const flags = new Set(args.slice(1));
 
 async function cmdInstall() {
+  validateExistingConfig();
   const install = prepareInstallation?.() ?? installEntrypoints;
-  await stopDaemonAndWait();
-  const entry = install();
-  readConfig(); // ensure config.json exists
-  await startDaemonDetached();
+  const entry = await withStoppedDaemon(() => {
+    // Recheck the file after shutdown, or create it on first install, before
+    // changing any launchers. Start the replacement only after releasing ownership.
+    readConfig();
+    return install();
+  });
+  await startDaemonDetached(undefined, { requireInstalled: true });
 
   // Wait up to 6s for daemon PID and live attachment
   let daemonPid = 0;
@@ -64,11 +69,10 @@ async function cmdInstall() {
 
 async function cmdUninstall() {
   const purge = flags.has('--purge');
-  const stopRes = await stopDaemonAndWait();
-  const rmRes = uninstallEntrypoints({ purge });
+  const rmRes = await withStoppedDaemon(stop => ({ stop, ...uninstallEntrypoints({ purge }) }));
   const ok = rmRes.ok !== false;
   if (!ok) process.exitCode = 1;
-  console.log(JSON.stringify({ ok, stop: stopRes, ...rmRes }, null, 2));
+  console.log(JSON.stringify({ ok, ...rmRes }, null, 2));
 }
 
 async function cmdStatus() {

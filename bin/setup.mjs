@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {createInterface} from 'node:readline/promises';
 import {probeCodexPackageSync} from '../src/platform/codex-env.mjs';
 import {installationPending,inspectShortcut} from '../src/platform/win-launcher.mjs';
-import {getPaths,assertNoSymlink} from '../src/config/store.mjs';
+import {getPaths,assertNoSymlink,validateExistingConfig} from '../src/config/store.mjs';
 import {BASE_VERSION,compileRuntimeBundle} from '../src/runtime/bundle-compiler.mjs';
 import {readSpectrumAsset,spectrumVideo,spectrumReading,spectrumPoster} from '../src/config/spectrum.mjs';
 
@@ -45,6 +45,7 @@ async function main() {
       if (cmd==='--check') throw Error(warning);
       console.warn(warning);
     }
+    validateExistingConfig();
     inspectShortcut();
     if (![spectrumPoster,spectrumVideo,spectrumReading].every(a=>readSpectrumAsset(a))) throw Error('Invalid media. Extract the complete ZIP.');
     compileRuntimeBundle();
