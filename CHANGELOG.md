@@ -4,9 +4,10 @@
 
 - **窗口检查**　在「系统 → 窗口兼容性」中按需检查当前窗口。命令行区分主窗口与分离窗口，分别提示加载中、缺少界面元素、布局异常或窗口关闭。
 - **使用提示**　关闭美化后提示本机调试端口仍然开放。窄面板中的项目链接保持单行。
+- **Windows 快捷方式**　使用 Unicode 读写路径、启动参数和图标，保护同名但无法识别的文件。独立图标修复工具沿用相同逻辑。
 - **开发验证**　增加 Windows 自动测试、隐私检查和浏览器回退验证。修复样式表换行和引号引起的测试误报，核对四套导出主题的实际颜色。
 
-Check the current window from **System → Compatibility**. The CLI reports each window separately. The panel now explains how to stop local debugging. Automated checks cover Windows, privacy rules, browser behavior, theme colors and rollback to the previous UI host.
+Check the current window from **System → Compatibility**. The CLI reports each window separately. The panel now explains how to stop local debugging. Windows shortcuts preserve Unicode paths and arguments. Automated checks cover Windows, privacy rules, browser behavior, theme colors and rollback to the previous UI host.
 
 ## v0.1.1 · 2026-12-30
 

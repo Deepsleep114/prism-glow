@@ -55,6 +55,80 @@ function Save-Icon([string]$Path, [byte[]]$Bytes) {
   }
 }
 
+# WScript.Shell converts both the file name and its fields through the system
+# ANSI code page. Use the wide shell interface for all reads and writes. Keep
+# this adapter here so the offline repair CMD can carry the same implementation.
+function Open-PrismShortcut([string]$Path, [bool]$Exists) {
+  if (!('PrismShellLink' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+public sealed class PrismShellLink {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink {}
+
+    // COM method slots must follow IShellLinkW in shobjidl_core.h.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr id);
+        void SetIDList(IntPtr id);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out ushort key);
+        void SetHotkey(ushort key);
+        void GetShowCmd(out int cmd);
+        void SetShowCmd(int cmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+
+    readonly IShellLinkW link = (IShellLinkW)new ShellLink();
+    readonly string file;
+    readonly StringBuilder buffer = new StringBuilder(32768);
+    public PrismShellLink(string path, bool exists) {
+        file = path;
+        if (exists) ((IPersistFile)link).Load(file, 0);
+    }
+    public string TargetPath {
+        get { buffer.Clear(); link.GetPath(buffer, buffer.Capacity, IntPtr.Zero, 0); return buffer.ToString(); }
+    }
+    public string Arguments {
+        get { buffer.Clear(); link.GetArguments(buffer, buffer.Capacity); return buffer.ToString(); }
+    }
+    public string IconLocation {
+        get {
+            int index;
+            buffer.Clear();
+            link.GetIconLocation(buffer, buffer.Capacity, out index);
+            return buffer.ToString() + "," + index;
+        }
+    }
+    public void Configure(string target, string arguments, string directory, string description) {
+        link.SetPath(target);
+        link.SetArguments(arguments);
+        link.SetWorkingDirectory(directory);
+        link.SetDescription(description);
+    }
+    public void SetIcon(string path) { link.SetIconLocation(path, 0); }
+    public void Save() { ((IPersistFile)link).Save(file, true); }
+}
+'@
+  }
+  return [PrismShellLink]::new($Path, $Exists)
+}
+
 function Set-PrismShortcut {
   $launcher = Join-Path $DataRoot 'LaunchCodexPrism.vbs'
   $icon = Join-Path $DataRoot 'CodexPrism.ico'
@@ -74,8 +148,12 @@ function Set-PrismShortcut {
   }
   if (!$exists -and $Mode -ne 'Install') { return 'missing' }
   if ($Mode -in 'Repair','Install' -and ![IO.File]::Exists($launcher)) { return 'missing' }
-  $shell = New-Object -ComObject WScript.Shell
-  $link = $shell.CreateShortcut($ShortcutPath)
+  try { $link = Open-PrismShortcut $ShortcutPath $exists }
+  catch [Runtime.InteropServices.COMException] {
+    # Preserve unrecognized or malformed files occupying the shortcut name.
+    if ($exists) { return 'foreign' }
+    throw
+  }
   if ($exists -and ($link.TargetPath -ne $exe -or $link.Arguments -ne $arguments)) { return 'foreign' }
   if ($Mode -eq 'Inspect') { return 'owned' }
   if ($Mode -eq 'Remove') {
@@ -101,14 +179,11 @@ function Set-PrismShortcut {
     if (!$matchesSource) { Save-Icon $icon $bytes }
   }
   if ($Mode -eq 'Install') {
-    $link.TargetPath = $exe
-    $link.Arguments = $arguments
-    $link.WorkingDirectory = $DataRoot
-    $link.Description = 'OpenAI Codex with Codex Prism (GPL-3.0)'
+    $link.Configure($exe, $arguments, $DataRoot, 'OpenAI Codex with Codex Prism (GPL-3.0)')
   }
-  if ($bytes) { $link.IconLocation = "$icon,0" }
+  if ($bytes) { $link.SetIcon($icon) }
   $link.Save()
-  $saved = $shell.CreateShortcut($ShortcutPath)
+  $saved = Open-PrismShortcut $ShortcutPath $true
   if ($saved.TargetPath -ne $exe -or $saved.Arguments -ne $arguments) { throw 'Shortcut change not saved' }
   if (!$bytes) { return 'unavailable' }
   if ($saved.IconLocation -ne "$icon,0") { throw 'Icon change not saved' }

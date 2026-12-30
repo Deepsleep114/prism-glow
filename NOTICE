@@ -2,6 +2,7 @@ Wallpaper Codex Engine development changes after 0.1.1, 2026-12-30
 Modified by Deepsleep114 under GPL-3.0-only.
 Added on-demand window checks, clearer debugging guidance and CI. Updated
 CSS and renderer tests and reformatted three existing daemon modules.
+Windows setup and icon repair now use Unicode shell links.
 
 Wallpaper Codex Engine 0.1.1 | Modification notice | 2026-12-30
 Modified by Deepsleep114 under GPL-3.0-only.
