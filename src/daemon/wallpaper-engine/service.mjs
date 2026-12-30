@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-27 for Source Wallpapers 1.0.1.
 import fs from 'node:fs';
@@ -43,15 +43,40 @@ export function scenePacing(a,eco,fps) {
   if (eco) return { idle:false, rate:24 };
   return { idle:false, rate:a.focus ? fps : 8 };
 }
+
+const cardFor = ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution }) =>
+  ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution });
+
+// Only count time in which new frames are expected. Sending a frame does
+// not prove it was decoded, and a healthy panel heartbeat proves neither.
+function stalled(feed, stats) {
+  const now = Date.now();
+  if (!feed.rate || stats.hidden || stats.paused || stats.cached) {
+    feed.lastSent = feed.lastDrawn = now;
+    return false;
+  }
+  if (stats.frames > feed.frames) {
+    feed.frames = stats.frames;
+    feed.lastDrawn = now;
+  }
+  return now - feed.lastSent > 14000 || now - feed.lastDrawn > 18000;
+}
+
 // The main window alone owns the decoder, audio and optional scene process.
 // A failed helper must not interfere with the daemon's regular UI polling.
 export function createEngine(
   root,
-  { platform = process.platform, scan = catalog, isRunning = sceneRunning, accelerator = encoderPath } = {},
+  {
+    platform = process.platform, scan = catalog, isRunning = sceneRunning, accelerator = encoderPath,
+    prepare = (item, web) => web ? checkWebProject(item) : isolate(item),
+    captureScene = capture, sleep = wait,
+  } = {},
 ) {
   let owner,
-    absent = false;
+    absent = false,
+    suppressRestore = false;
   const seen = new WeakSet();
+  const conflicts = new WeakMap();
   async function stop() {
     const old = owner;
     if (!old) return;
@@ -62,41 +87,89 @@ export function createEngine(
   }
   function attach(entry, manual = false) {
     if (platform !== 'win32' || !entry || owner || absent || entry.session.closed || !entry.ready) return;
-    if (!manual && (seen.has(entry) || !restoreRequested(root))) {
+    if (!manual && (seen.has(entry) || suppressRestore || !restoreRequested(root))) {
       seen.add(entry);
       return;
     }
+    const conflict = conflicts.get(entry);
+    if (!manual && conflict && Date.now() < conflict.next) return;
     seen.add(entry);
-    const task = (owner = { entry, isRunning, accelerator, stopped: false, abort: new AbortController() });
+    const task = (owner = {
+      entry, isRunning, accelerator, prepare, captureScene, sleep, suppressRestore,
+      stopped: false, abort: new AbortController(), probe: !!conflict,
+    });
     task.done = run(task, root, scan)
       .catch(() => {})
       .finally(() => {
         if (!task.stopped && task.empty) absent = true;
-        if (task.mounted && !task.stopped) seen.delete(entry);
+        // A disconnected renderer may keep its panel for 15–18 s. Probe
+        // availability on the normal daemon poll, without repeated disk scans.
+        if (task.occupied && !task.stopped && (conflict?.attempts || 0) < 12) {
+          conflicts.set(entry, { attempts: (conflict?.attempts || 0) + 1, next: Date.now() + 2000 });
+          seen.delete(entry);
+        } else {
+          conflicts.delete(entry);
+          if (task.mounted && !task.stopped) seen.delete(entry);
+        }
         if (owner === task) owner = null;
       });
     return task.done;
   }
   function save(entry, msg) {
-    if (owner?.entry !== entry || owner.stopped) return;
+    if (owner?.entry !== entry || owner.stopped) return false;
+    const sequenced = Number.isSafeInteger(msg?.revision) && msg.revision >= 0;
+    if (sequenced && msg.revision < owner.revision) return false;
+    if (sequenced) owner.revision = msg.revision;
+    let saved = false;
     try {
-      owner.store?.save(msg);
+      saved = owner.store?.save(msg) === true;
     } catch {}
+    // An unsuccessful off switch must not restart a wallpaper on reconnect.
+    if (saved) suppressRestore = false;
+    else if (msg?.on === false) suppressRestore = true;
+    const id = msg?.saveId;
+    if (typeof id === 'string' && /^[a-f0-9-]{32,36}$/i.test(id) && !entry.session.closed) {
+      entry.session.evaluate('window.__codexPrismEnginePanel?.saveResult?.(' +
+        JSON.stringify(id) + ',' + saved + ')').catch(() => {});
+    }
+    return saved;
   }
   return { attach, open: (entry) => attach(entry, true), stop, save };
 }
 async function run(task, root, scan) {
   const s = task.entry.session;
   const running = () => !task.stopped && task.entry.ready && !s.closed;
-  const all = await scan(root, task.abort.signal).catch(() => []);
+  if (task.probe && !await s.evaluate('!window.__codexPrismEnginePanel && !window.__codexPrismEngineMedia')) {
+    task.occupied = true;
+    return;
+  }
+  if (!running()) return;
+  const all = (await scan(root, task.abort.signal).catch(() => [])).slice();
   if (!running()) return;
   if (!all.length) {
     task.empty = true;
     return;
   }
-  const cards = all.map(({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution }) =>
-    ({ id, title, thumb, kind, audio, web, webEngine, rain, inherited, resolution }));
+  const cards = all.map(cardFor);
   const store = (task.store = preferenceStore(root, all));
+  const stale = new Set();
+  let nextScan = 0, lastWebRevision = -1;
+  async function refresh(uid, revision) {
+    if (nextScan > Date.now()) await task.sleep(nextScan - Date.now());
+    if (!running()) return;
+    nextScan = Date.now() + 1000;
+    const found = await scan(root, task.abort.signal, { onlyId: uid }).catch(() => []);
+    const item = found.find(f => f.id === uid);
+    if (!item || !running()) return;
+    // Keep the exact object catalog() validated. The renderer only gets a
+    // path-free card, never a file to pass back into the local movie bridge.
+    const applied = await s.evaluate('window.__codexPrismEnginePanel?.refreshItem?.(' +
+      revision + ',' + JSON.stringify(cardFor(item)) + ')');
+    if (!applied || !running()) return;
+    all[all.findIndex(f => f.id === uid)] = item;
+    stale.delete(uid);
+    return item;
+  }
 
   let current,
     feed,
@@ -169,25 +242,49 @@ async function run(task, root, scan) {
         await s.evaluate('URL.revokeObjectURL(' + JSON.stringify(url) + ')').catch(() => {});
     }
   }
-  async function start(item, rev, format, permitGPU, handoff) {
+  async function start(item, rev, format, permitGPU, handoff, frames) {
+    const valid = () => running() && !task.entry.attaching &&
+      (task.revision === undefined || task.revision <= rev);
+    if (!valid() || (handoff && lastWebRevision === rev)) return;
     const encoder = permitGPU ? await task.accelerator() : undefined;
-    const tmp = handoff ? await checkWebProject(item) : await isolate(item);
-    if (!running()) {
-      await tmp.cleanup();
-      return;
-    }
+    if (!valid()) return;
+    const tmp = await task.prepare(item, handoff);
     let child;
     try {
-      child = capture(item.exe, tmp.project, {...format,hardware:!!encoder,web:handoff});
-    } catch (err) {
-      await tmp.cleanup();
-      throw err;
+      // The user can switch off, change scenes or withdraw web consent
+      // during the engine probe, encoder lookup or asynchronous staging.
+      if (!valid()) return;
+      const live = await s.evaluate('window.__codexPrismEnginePanel?.read(-1,"")');
+      if (!valid() || !live?.on || !live.available || live.hidden || live.uid !== item.id ||
+          live.revision !== rev || !!live.handoff !== handoff) return;
+      child = task.captureScene(item.exe, tmp.project, { ...format, hardware: !!encoder, web: handoff });
+      if (handoff) lastWebRevision = rev;
+    } finally {
+      if (!child) await tmp.cleanup();
     }
-    const obj = { child, rate: format.fps, since: Date.now(), sent: 0, closing: false };
+    const since = Date.now();
+    const obj = {
+      child, rate: format.fps, since, closing: false, frames: frames || 0,
+      lastSent: since, lastDrawn: since, hardware: !!encoder, handoff, rev,
+    };
+    let timeout;
+    function requestStop() {
+      if (obj.closing) return;
+      obj.closing = true;
+      obj.relay?.close();
+      if (child.exitCode !== null || child.killed) return;
+      if (child.stdin.writable) child.stdin.end('stop\n');
+      timeout = setTimeout(() => {
+        if (child.exitCode === null && !child.killed) child.kill();
+      }, 5000);
+    }
+    obj.requestStop = requestStop;
     obj.done = new Promise((resolve) =>
       child.once('close', async () => {
+        task.abort.signal.removeEventListener('abort', requestStop);
+        clearTimeout(timeout);
         if (!obj.closing) failed = true;
-        await tmp.cleanup();
+        try { await tmp.cleanup(); } catch { /* Already removed or unavailable. */ }
         resolve();
       }),
     );
@@ -201,31 +298,30 @@ async function run(task, root, scan) {
     function send(frame,key) {
       const hw=key!==undefined;
       if (obj.closing || failed || !obj.rate || pending >= (hw ? 5 : 2)) return false;
-      pending++; obj.sent++;
+      pending++;
       const code='window.__codexPrismEngineMedia?.'+(hw?'h264':'frame')+'('+rev+',"'+
         frame.toString('base64')+'"'+(hw?','+key:'')+')';
-      s.evaluate(code).catch(()=>{ if(!obj.closing) failed=true; }).finally(()=>pending--);
+      s.evaluate(code).then(() => { obj.lastSent = Date.now(); })
+        .catch(()=>{ if(!obj.closing) failed=true; }).finally(()=>pending--);
       return true;
     }
     obj.relay=relay(child,encoder,format,send,chunk=>reader(chunk,frame=>send(frame)),
       ()=>{if(!obj.closing) failed=true;});
+    // Shutdown must reach the helper even if the panel is no longer replying.
+    task.abort.signal.addEventListener('abort', requestStop, { once: true });
     return obj;
   }
   async function halt() {
     if (!feed) return;
-    feed.closing = true;
-    feed.relay?.close();
-    feed.child.stdin.end('stop\n');
     const job = feed;
-    const timeout = setTimeout(() => {
-      if (job.child.exitCode === null) job.child.kill();
-    }, 4000);
-    try {
-      await job.done;
-    } finally {
-      clearTimeout(timeout);
-    }
+    job.requestStop();
+    await job.done;
     feed = null;
+    // 'Run once' is permission for one process, not an automatic restart
+    // after an extended pause. The renderer also verifies the revision.
+    if (job.handoff && running()) {
+      await s.evaluate('window.__codexPrismEnginePanel?.endHandoff?.(' + job.rev + ')').catch(() => {});
+    }
   }
   async function reset() {
     direct = false;
@@ -239,10 +335,15 @@ async function run(task, root, scan) {
   }
   try {
     const initial = store.read();
+    if (task.suppressRestore) initial.on = false;
+    task.revision = undefined;
     owned = await s.evaluate(
       '(' + controls.toString() + ')(' + JSON.stringify(initial) + ',' + JSON.stringify(cards) + ',' + JSON.stringify(quality()) + ')',
     );
-    if (!owned) return;
+    if (!owned) {
+      task.occupied = owned === false;
+      return;
+    }
     task.mounted = true;
     let rev = -1,
       result = '',
@@ -267,6 +368,17 @@ async function run(task, root, scan) {
         rev = state.revision;
         current = all.find((item) => item.id === state.uid);
         if (!current) break;
+        if (state.on && !state.handoff && stale.has(state.uid)) {
+          // Refresh only on a new selection/retry, not on each player tick.
+          const updated = await refresh(state.uid, rev);
+          if (!updated) {
+            result = 'error';
+            retry = Infinity;
+            continue;
+          }
+          current = updated;
+          continue;
+        }
       }
       if (!state.on || !state.available || task.entry.attaching) {
         if (active) {
@@ -275,7 +387,7 @@ async function run(task, root, scan) {
           active = false;
           result = '';
         }
-        await wait(500);
+        await task.sleep(500);
         continue;
       }
       const handoff = state.handoff===true && current.webEngine===true,
@@ -283,9 +395,17 @@ async function run(task, root, scan) {
         native = !handoff && ['video','image','web'].includes(current.kind),
         hq=quality(state.hq), [width,height]=sceneSize(current,hq),
         fps=eco ? 24 : hq.fps;
+      if (handoff && !feed && lastWebRevision === rev) {
+        // A delayed or unsupported endHandoff must not re-probe the engine.
+        if (active) await s.evaluate('window.__codexPrismEngineMedia?.clean()');
+        active = false;
+        result = 'error';
+        await task.sleep(500);
+        continue;
+      }
       if (!active) {
         if (Date.now() < retry || (await s.evaluate('document.hidden'))) {
-          await wait(500);
+          await task.sleep(500);
           continue;
         }
         if (!running()) break;
@@ -305,12 +425,13 @@ async function run(task, root, scan) {
                   ')',
               );
         } catch {
+          stale.add(current.id);
           result = 'error';
           retry = Infinity;
           continue;
         }
         if (!active) {
-          await wait(300);
+          await task.sleep(300);
           continue;
         }
         started = Date.now();
@@ -321,6 +442,7 @@ async function run(task, root, scan) {
       // Give the decoder its own startup window after the final chunk arrives.
       if ((a?.hidden || transfer || (a?.paused && !feed && !native)) && !a?.frames) started = Date.now();
       if (a && !a.frames && !a.hidden && !transfer && Date.now() - started > 18000) failed = true;
+      if (a && feed && stalled(feed, a)) failed = true;
       if (direct && (!a || failed)) {
         useBlob = true;
         await s.evaluate('window.__codexPrismEngineMedia?.clean()');
@@ -329,6 +451,7 @@ async function run(task, root, scan) {
         continue;
       }
       if (!a || failed) {
+        if (native) stale.add(current.id);
         await s.evaluate('window.__codexPrismEngineMedia?.clean()');
         result = 'error';
         retry = native || failed ? Infinity : Date.now() + 2000;
@@ -366,8 +489,10 @@ async function run(task, root, scan) {
               }
               if (!running()) break;
               delay = 15000;
-              feed = await start(current, rev, {width,height,fps}, !eco && a.canDecode && !a.hwError, handoff);
+              feed = await start(current, rev, {width,height,fps}, !eco && a.canDecode && !a.hwError, handoff, a.frames);
+              if (feed) started = feed.since;
             } catch {
+              stale.add(current.id);
               failed = true;
             }
           }
@@ -378,11 +503,12 @@ async function run(task, root, scan) {
             feed.rate = rate;
             feed.child.stdin.write(rate + '\n');
           }
-          if (hidden >= 5) await halt();
-          if (feed && !hidden && !feed.sent && Date.now() - feed.since > 14000) failed = true;
+          // The external hardware encoder has a fixed frame rate. Unlike
+          // the JPEG loop, it cannot pause just by writing zero to stdin.
+          if (hidden >= 5 || (a.hidden && feed.hardware)) await halt();
         }
       }
-      await wait(300);
+      await task.sleep(300);
     }
   } finally {
     direct = false;

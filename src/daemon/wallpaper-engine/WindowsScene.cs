@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-27 for Source Wallpapers 1.0.1. Pin just the WE pop-out.
 using System;
@@ -142,10 +142,33 @@ public static class PrismScene {
         for(int i=0;i<16&&!stop;i++)Thread.Sleep(100);
         return owner.Matches() && widget!=IntPtr.Zero && IsChild(h,widget) && Fits(widget);
     }
-    static void Command(string args) {
+    static void Command(string args,int timeout=8000) {
         var info=new ProcessStartInfo(exe,"-control "+args);
         info.UseShellExecute=false; info.CreateNoWindow=true;
-        using(var p=Process.Start(info)) if(!p.WaitForExit(8000))throw new TimeoutException();
+        using(var p=Process.Start(info)) if(!p.WaitForExit(timeout))throw new TimeoutException();
+    }
+    // Stop can arrive during openWallpaper, PrintWindow or JPEG shutdown.
+    // The input thread can close our own verified pop-out independently of
+    // those calls. Two short waits fit inside the host's shutdown deadline.
+    static readonly object closeGate=new object();
+    static volatile bool opening;
+    static bool closeRequested;
+    static void CloseOwnedWindow(){
+        lock(closeGate){
+            if(closeRequested)return;
+            var h=FindWindow(null,title);
+            for(int i=0;i<24 && opening && stop && !Valid(h);i++){
+                Thread.Sleep(50);
+                h=FindWindow(null,title);
+            }
+            if(!Valid(h))return;
+            closeRequested=true;
+            for(int i=0;i<2 && Valid(h);i++){
+                try {Command("closeWallpaper -location "+title,1200);}
+                catch { /* Recheck the same window before retrying. */ }
+                Thread.Sleep(250);
+            }
+        }
     }
     static void Control(){
         try {
@@ -156,7 +179,7 @@ public static class PrismScene {
                 if(!int.TryParse(line,out n))break;
                 rate=Math.Max(0,Math.Min(60,n));
             }
-        } finally { stop=true; }
+        } finally { stop=true; CloseOwnedWindow(); }
     }
     public static void Capture(){
         if(!Running())return;
@@ -165,6 +188,8 @@ public static class PrismScene {
         SetThreadDpiAwarenessContext(new IntPtr(-4));
         var control=new Thread(Control);control.IsBackground=true;control.Start();
         try{
+            opening=true;
+            if(stop)return;
             Command("openWallpaper -file \""+project+"\" -playInWindow "+title+" -width "+width+" -height "+height+" -borderless true -activate false -x -20000 -y -20000");
             var h=IntPtr.Zero;
             for(int i=0;i<(web?800:100)&&!stop;i++){
@@ -172,7 +197,9 @@ public static class PrismScene {
                 if(Valid(h))break;
                 Thread.Sleep(web?10:80);
             }
-            if(stop||!Valid(h)||!SetWindowPos(h,new IntPtr(1),-20000,-20000,0,0,0x11))return;
+            if(stop||!Valid(h))return;
+            opening=false;
+            if(!SetWindowPos(h,new IntPtr(1),-20000,-20000,0,0,0x11))return;
             if(!web)for(int i=0;i<18&&!stop;i++)Thread.Sleep(100);
             if(stop || !Valid(h))return;
             using(var fit=new SceneOwner(h))if(!FitSurface(h,fit)||stop)return;
@@ -226,13 +253,7 @@ public static class PrismScene {
                     }
                 }finally{filled.CompleteAdding();encoder.Join();}
             }
-        }finally{
-            for(int i=0;i<2&&Running();i++){
-                Command("closeWallpaper -location "+title);
-                Thread.Sleep(350);
-                if(!Valid(FindWindow(null,title)))break;
-            }
-        }
+        }finally{CloseOwnedWindow();}
     }
     public static void Thumbnails(){
         string line;
