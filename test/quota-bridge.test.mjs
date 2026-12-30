@@ -6,11 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readProfile,sessionReader} from '../src/quota/reader.mjs';
+import {readProfile,sessionReader,tokenDays} from '../src/quota/reader.mjs';
 import {Journal} from '../src/quota/journal.mjs';
 import {QuotaHub} from '../src/quota/hub.mjs';
 import {DesktopBridge,trustedTarget,verifyDesktop} from '../src/quota/desktop.mjs';
-import {FloatingBridge} from '../src/quota/floating.mjs';
+import {FloatingBridge,usageChart} from '../src/quota/floating.mjs';
 import {normalize,MINUTE} from '../src/quota/model.mjs';
 import {pathsForUser,profilesFor} from '../bin/quota-island.mjs';
 
@@ -225,6 +225,86 @@ test('floating role errors do not copy the other account or retain a live number
   assert.equal(view.profiles[0].windows[0].left,91);
   assert.equal(view.profiles[1].error,'offline');assert.equal(view.profiles[1].windows[0].left,null);
   assert.equal(view.profiles[1].windows[0].points.length,1);f.close();
+});
+test('official day buckets produce Monday to Sunday views across New Year with explicit gaps',()=>{
+  const at=new Date(2027,0,2,11,30).getTime();
+  const days=tokenDays({dailyUsageBuckets:[
+    {startDate:'2026-12-28',tokens:700},{startDate:'2026-12-31',tokens:98},
+    {startDate:'2026-12-27',tokens:152},{startDate:'2027-01-01',tokens:0},
+    {startDate:'2026-12-28',tokens:700},{startDate:'2026-12-30',tokens:41},
+    {startDate:'2026-12-30',tokens:37},{startDate:'2027-01-03',tokens:12}
+  ]});
+  const d=usageChart(days,at);
+  assert.deepEqual([d.from,d.to,d.total,d.count,d.older,d.newer],['2026-12-28','2027-01-03',798,3,true,false]);
+  assert.deepEqual(d.points.map(p=>p.value),[700,null,null,98,0,null,null]);
+  assert.equal(d.points[6].future,true);
+  const prev=usageChart(days,at,false,1);
+  assert.equal(prev.total,152);assert.equal(prev.older,false);assert.equal(prev.newer,true);
+  const summary=usageChart(days,at,true);
+  assert.deepEqual(summary.points.map(p=>p.value),[null,null,null,null,null,null,152,798]);
+  assert.equal(summary.total,950);assert.equal(summary.count,4);
+  assert.equal(usageChart([],at).total,null);
+  assert.equal(usageChart([{date:'2027-01-01',count:0}],at).total,0);
+});
+test('token charts page through eight-week blocks and stay local to the selected account',async()=>{
+  const t=new Date(2027,0,3,12).getTime();
+  const days=Array.from({length:112},(_,i)=>({date:new Date(Date.UTC(2026,8,14+i)).toISOString().slice(0,10),count:i}));
+  const newer=usageChart(days,t,true,0),older=usageChart(days,t,true,8);
+  assert.equal(newer.older,true);assert.equal(older.older,false);
+  assert.equal(newer.count+older.count,112);
+  assert.equal(newer.total+older.total,111*112/2);
+  let view;
+  const hub=new QuotaHub({profiles:[{slot:0},{slot:1}],journal:new Journal(),now:()=>t,
+    read:async({slot})=>({identity:{...identity,id:'test-'+slot},
+      snapshot:{...normalize(raw,t),days:slot?[{date:'2027-01-02',count:90000}]:days}})});
+  const f=new FloatingBridge({hub,report:()=>{},write:p=>view=p});
+  f.update();await Promise.all(hub.entries.map(e=>e.running));f.update();
+  assert.ok(view.profiles.every(p=>p.usage===null));
+  f.command('view 0 3 1 0');f.command('metric weekly 0');f.update();
+  assert.equal(view.profiles[0].usage.total,newer.total);assert.equal(view.profiles[1].usage,null);
+  f.command('view 1 3 1 0');f.command('metric daily 0');f.update();
+  assert.equal(view.profiles[0].usage,null);assert.equal(view.profiles[1].usage.total,90000);
+  assert.equal(f.command('metric daily -1'),false);assert.equal(f.command('metric weekly 0 garbage'),false);
+  f.command('metric quota 0');f.update();
+  assert.ok(view.profiles.every(p=>p.usage===null));
+  assert.doesNotMatch(JSON.stringify(hub.project()),/90000|test-0|2027-01-02/);
+  f.close();
+});
+test('a short usage outage keeps only labelled, same-owner, in-memory activity',async()=>{
+  let t=now,owner='first',online=true;
+  const h=new QuotaHub({profiles:[{}],journal:new Journal(),now:()=>t,read:async()=>{
+    const day={date:'2026-12-01',count:42};
+    return {identity:{...identity,id:owner},snapshot:{...normalize(raw,t),
+      usageAt:online?t:0,days:online?[day]:[],day:online?day:null,usageIssue:online?'':'offline'}};
+  }});
+  await h.refresh(0);online=false;t+=MINUTE;await h.refresh(0);
+  assert.equal(h.entries[0].snapshot.usageAt,now);
+  assert.equal(h.entries[0].snapshot.usageIssue,'offline');
+  assert.equal(h.entries[0].snapshot.day.count,42);
+  t+=MINUTE;owner='second';await h.refresh(0);assert.equal(h.entries[0].snapshot.day,null);
+  online=true;t+=MINUTE;await h.refresh(0);
+  online=false;t+=15*MINUTE;await h.refresh(0);assert.equal(h.entries[0].snapshot.day,null);
+  h.dispose();
+});
+test('native local statistics are opt-in, rate-limited, profile-specific and cancellable',async()=>{
+  const homes=[],reads=[];let view,t=new Date(2026,11,30,12).getTime();
+  const hub=new QuotaHub({profiles:[{home:'first'},{home:'second'}],journal:new Journal(),now:()=>t,
+    read:async()=>({identity,snapshot:normalize(raw,t)})});
+  const panel=new FloatingBridge({hub,report:()=>{},write:d=>view=d,scan:async(home,{daysOnly,signal})=>{
+    assert.equal(daysOnly,true);homes.push(home);reads.push(signal);
+    return {days:[{date:'2026-12-30',count:home==='first'?14:26}],partial:home==='second',at:t};
+  }});
+  await panel.readLocal(0);assert.equal(panel.title(),null);assert.equal(homes.length,0);
+  assert.equal(panel.command('source local anything'),false);
+  panel.command('source local');await panel.readLocal(0);await panel.readLocal(0,true);
+  assert.equal(panel.title().day.count,14);assert.equal(homes.length,1);
+  panel.command('view 1 3 1 0');panel.command('metric daily 0');await panel.readLocal(1);panel.update(true);
+  assert.deepEqual(homes,['first','second']);assert.equal(view.profiles[1].usage.total,26);
+  assert.equal(view.profiles[1].usageIssue,'partial');assert.equal(view.profiles[0].usage,null);
+  assert.equal(panel.title().day.count,14);t+=6*MINUTE;
+  const pending=panel.readLocal(0);panel.command('source official');await pending;
+  assert.ok(reads.at(-1).aborted);assert.equal(panel.title(),null);assert.equal(panel.activity.length,0);
+  panel.close();
 });
 test('native backdrop and MIT attribution match the pinned Token Monitor sources',()=>{
   const files={

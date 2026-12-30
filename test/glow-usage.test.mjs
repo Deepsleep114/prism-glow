@@ -46,6 +46,24 @@ test('Glow partitions local calendar days, deduplicates archives, counts cached 
   assert.deepEqual(c.models.map(m=>[m.name,m.input+m.output]),[['model-A',1300],['model-B',200],['',200]]);
   for (const span of out.spans) assert.equal(span.trend.reduce((x,y)=>x+y),span.totals.input+span.totals.output);
 });
+test('opt-in quota worker returns daily totals only and leaves the existing 30-day view intact',async t=>{
+  const {dir,file}=store(t);
+  const recent=sample(0,'private-id','private-model',800,200,600,120);
+  const older=sample(42,'old-id','private-model',5,6);
+  file([recent,recent,older,JSON.stringify({type:'event_msg',payload:JSON.parse(recent)})]);
+  file([recent],'archived_sessions');
+  const result=await readLocalUsage(dir,base,true);
+  assert.equal(result.partial,false);
+  assert.deepEqual(result.days,[{date:'2026-09-21',count:11},{date:'2026-11-02',count:1000}]);
+  assert.doesNotMatch(JSON.stringify(result),/private|thread|model|sessions|response/);
+  const legacy=await readLocalUsage(dir,base);
+  assert.equal(legacy.spans[2].totals.requests,1);assert.equal(legacy.days,undefined);
+  file([sample(0,'worker-id','private-model',10,20,0,0,new Date())]);
+  const live=await scanInWorker(dir,{daysOnly:true});
+  assert.ok(live.days.length);assert.equal(live.spans,undefined);
+  const ctl=new AbortController();ctl.abort();
+  assert.equal((await scanInWorker(dir,{daysOnly:true,signal:ctl.signal})).error,'aborted');
+});
 test('Glow ignores non-usage lines, huge embeds, symlinks, non-rollout files and forged model names',async t=>{
   const {dir,file}=store(t);
   const row=sample(0,'r1','<img src="file:///sensitive">',23,5);

@@ -29,7 +29,7 @@ try{
     run(compiler,['/nologo','/target:exe','/codepage:65001','/out:'+exe,
       '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll',
       ...['PresentationCore','PresentationFramework','WindowsBase'].map(lib=>'/r:'+path.join(path.dirname(compiler),'WPF',lib+'.dll')),
-      ...['GlassWindow','LocalLens','ClearRim','MonitorBackdrop'].map(src=>path.join(windows,src+'.cs')),
+      ...['GlassWindow','LocalLens','ClearRim','MonitorBackdrop','TokenChart'].map(src=>path.join(windows,src+'.cs')),
       path.join(root,'test','quota',type+'.cs')]);
     const log=run(exe,[type==='GlassSmoke'?path.join(temp,'samples'):'--test-on-desktop']);
     assert.match(log,/OK/);

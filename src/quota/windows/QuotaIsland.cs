@@ -88,7 +88,9 @@ namespace WceQuota {
         e.Graphics.DrawLine(pen,29*s,253*s,480*s,253*s);
       }
     }
-    internal Window(bool quick=false,bool both=false,bool refract=false,bool detached=false) {
+    readonly bool localTokens;
+    internal Window(bool quick=false,bool both=false,bool refract=false,bool detached=false,bool useLocal=false) {
+      localTokens=useLocal;
       Text="Codex 额度岛";
       AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
       FormBorderStyle=FormBorderStyle.FixedSingle;StartPosition=FormStartPosition.CenterScreen;
@@ -208,7 +210,7 @@ namespace WceQuota {
       var file=Path.Combine(folder,"app","bin","quota-island.mjs");
       if(!File.Exists(file)){State("未找到配套文件","请完整解压后再启动。",true);return;}
       var info=new ProcessStartInfo{
-        FileName=exe,Arguments="\""+file+"\" start --tray"+(floating.Checked?" --floating":" --button")+(dual.Checked?" --dual":"")+(keep.Checked?" --keep":""),
+        FileName=exe,Arguments="\""+file+"\" start --tray"+(floating.Checked?" --floating":" --button")+(dual.Checked?" --dual":"")+(keep.Checked?" --keep":"")+(localTokens?" --local":""),
         WorkingDirectory=folder,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
         RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden
       };
@@ -227,7 +229,7 @@ namespace WceQuota {
         primary.Text="收至托盘";secondary.Text="停止并退出";
         glass=new GlassWindow(dual.Checked,Send,Stop,optics.Checked,()=>{
           tray.ShowBalloonTip(3800,Text,"实时折射不可用，已关闭背景采样。",ToolTipIcon.Info);
-        },!floating.Checked);
+        },!floating.Checked,localTokens);
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(glass);
         if(floating.Checked){
           glass.Show();
@@ -285,7 +287,7 @@ namespace WceQuota {
       using(var mutex=new Mutex(true,@"Local\WCEQuotaIsland-Qyin-v1",out owner)){
         if(!owner){MessageBox.Show("额度岛已在运行，请从托盘查看状态或退出。","Codex 额度岛");return;}
         bool quick=args.Contains("--floating")||args.Contains("--button");
-        Application.Run(new Window(quick,quick&&args.Contains("--dual"),quick&&args.Contains("--lens"),args.Contains("--floating")));GC.KeepAlive(mutex);
+        Application.Run(new Window(quick,quick&&args.Contains("--dual"),quick&&args.Contains("--lens"),args.Contains("--floating"),quick&&args.Contains("--local")));GC.KeepAlive(mutex);
       }
 #endif
     }

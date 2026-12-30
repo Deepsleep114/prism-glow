@@ -20,6 +20,8 @@ Prism Glow is now **Wallpaper Codex Engine**. Your settings, wallpaper library a
 
 [Build the Windows preview](docs/quota-island.zh-CN.md) to add the latest daily token count beside the WCE triangle. Click it to check remaining limits and reset times. You can also use a draggable desktop window. Both panels use Token Monitor's native Windows 11 background. Optional chromatic refraction samples pixels under the visible panel locally. Refraction, a second profile and saved history all start off. The companion is separate from the v0.1.1 installer.
 
+The Token Usage tab shows daily counts by calendar week and totals across eight weeks. It uses the official account statistics by default. The optional local source counts usage records in the selected Codex profile's session and archive logs. Account totals and machine totals stay separate.
+
 ## Install
 
 Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.

@@ -33,7 +33,7 @@ function mountQuotaTrigger({lease=17500,mode='closed'}={}){
   function on(el,name,fn,capture=false){el.addEventListener(name,fn,{capture,signal:ctl.signal})}
   let open=false,dead=false,dirty=false,changed=false,waiter,timeout,lastPulse=performance.now();
   let dock,observer,scheduled=0,offsetX=0,offsetY=0;
-  let tokenDay=null,at=0,expires=0;
+  let tokenDay=null,at=0,expires=0,delayed=false,local=false,partial=false;
   const resize=new ResizeObserver(schedule);
   function compact(n){
     for(const [k,suffix] of [[1e15,'Q'],[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']])
@@ -44,10 +44,11 @@ function mountQuotaTrigger({lease=17500,mode='closed'}={}){
     const valid=tokenDay&&Number.isSafeInteger(tokenDay.count)&&tokenDay.count>=0&&
       /^\d{4}-\d\d-\d\d$/.test(tokenDay.date)&&Date.now()<expires;
     const text=valid?compact(tokenDay.count):'—';
-    const title=valid?'主号 · '+tokenDay.date+' 已用 '+tokenDay.count.toLocaleString('en-US')+' Tokens':
-      at?'主号 · 暂无有效的每日 Token 统计':'主号 · 正在读取每日 Token 用量';
+    const owner=local?'本机 · 主号目录':'官方 · 主号';
+    const title=owner+' · '+(valid?tokenDay.date+' 已用 '+tokenDay.count.toLocaleString('en-US')+' Tokens':
+      at?'暂无有效的每日 Token 统计':'正在读取每日 Token 用量');
     if(amount.textContent!==text)amount.textContent=text;
-    btn.title=title+'\n查看 Codex 额度   ·   Alt + Shift + Q';
+    btn.title=title+(partial?'\n部分本机记录未统计':delayed?'\n日统计更新延迟':'')+'\n查看 Codex 额度   ·   Alt + Shift + Q';
     btn.setAttribute('aria-label',title+'，查看额度');
     host.dataset.ready=valid?'1':'0';
   }
@@ -146,7 +147,8 @@ function mountQuotaTrigger({lease=17500,mode='closed'}={}){
       lastPulse=performance.now();locate();if(dead)return null;
       if(data?.dismiss)state(false);
       if(data&&Object.hasOwn(data,'day')&&!changed){
-        tokenDay=data.day;at=data.at;expires=at+300000;render();
+        tokenDay=data.day;at=data.at;delayed=!!data.delayed;local=!!data.local;
+        partial=!!data.partial;expires=at+(local?600000:300000);render();
       }
       const b=host.getBoundingClientRect(),dpr=devicePixelRatio||1;
       const result={visible:!host.hidden,open,changed,edge:dirty,working:!!doc.getElementById('codex-prism-task-island')};

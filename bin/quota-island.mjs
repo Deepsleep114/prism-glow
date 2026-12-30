@@ -60,10 +60,11 @@ async function check(profiles,values) {
 }
 export async function main(args) {
   const [cmd,...flags]=args;
-  const valid={start:['--keep','--dual','--tray','--floating','--button'],verify:['--values','--dual'],'self-check':[],clear:[]};
+  const valid={start:['--keep','--dual','--tray','--floating','--button','--local'],verify:['--values','--dual'],'self-check':[],clear:[]};
   const floating=flags.includes('--floating'),button=flags.includes('--button');
+  const local=flags.includes('--local');
   if(!Object.hasOwn(valid,cmd)||flags.some(f=>!valid[cmd].includes(f))||
-      (floating&&button)||((floating||button)&&(!flags.includes('--tray')||process.stdout.isTTY))){
+      (local&&!floating&&!button)||(floating&&button)||((floating||button)&&(!flags.includes('--tray')||process.stdout.isTTY))){
     console.log(usage);process.exitCode=1;return;
   }
   if(process.platform!=='win32'||+process.versions.node.split('.')[0]<22 || !globalThis.WebSocket)throw Error('runtime');
@@ -99,14 +100,14 @@ export async function main(args) {
   try {
     pkg=await officialDesktop();
     const profiles=profilesFor(pkg,paths,flags.includes('--dual'));
-    if(button)profiles[0].usage=true;
+    if(button||floating)for(const p of profiles)p.usage=!local;
     if(stopping)return;
     if(cmd==='verify')return await check(profiles,flags.includes('--values'));
     const journal=new Journal({dir:paths.storage,keep:flags.includes('--keep')});
     reader=sessionReader();
     const hub=new QuotaHub({profiles,journal,read:reader.read});
     if(floating||button){
-      panel=new FloatingBridge({hub,report,write:data=>{
+      panel=new FloatingBridge({hub,report,local,wake:notify,write:data=>{
         if(!stopping)console.log('view|'+JSON.stringify(data));
       }});
     }

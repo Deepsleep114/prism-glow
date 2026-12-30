@@ -28,6 +28,8 @@ namespace WceQuota {
     public long[][] points {get; set;}
   }
   internal sealed class ProfileView {
+    public UsageChart usage {get; set;}
+    public string usageIssue {get; set;}
     public long at {get; set;}
     public long? next {get; set;}
     public bool busy {get; set;}
@@ -39,6 +41,7 @@ namespace WceQuota {
     public QuotaPeriod[] windows {get; set;}
   }
   internal sealed class GlassFrame {
+    public bool local {get;set;}
     public long now {get; set;}
     public int slot {get; set;}
     public int hours {get; set;}
@@ -46,7 +49,7 @@ namespace WceQuota {
     public ProfileView[] profiles {get; set;}
   }
 
-  internal sealed class GlassWindow : System.Windows.Window {
+  internal sealed partial class GlassWindow : System.Windows.Window {
     [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int state,flags,color,animation; }
     [StructLayout(LayoutKind.Sequential)] struct Attribute { public int kind; public IntPtr data; public int size; }
     [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h,ref Attribute data);
@@ -117,7 +120,8 @@ namespace WceQuota {
       if(w==null||w.at>time+5000||time-w.at>=300000||w.reset<=time)return null;
       return w.left;
     }
-    internal GlassWindow(bool both,Action<string> request,Action stop,bool refract=false,Action unavailable=null,bool fromButton=false) {
+    internal GlassWindow(bool both,Action<string> request,Action stop,bool refract=false,Action unavailable=null,bool fromButton=false,bool useLocal=false) {
+      localTokens=useLocal;localAllowed=useLocal;
       send=request;quit=stop;dual=both;fallback=unavailable;anchored=fromButton;
       finish=refract?3:4;
       Title="额度岛 · 桌面玻璃";WindowStyle=WindowStyle.None;
@@ -150,7 +154,7 @@ namespace WceQuota {
       };
       focusCheck.Interval=TimeSpan.FromMilliseconds(160);
       focusCheck.Tick+=(s,e)=>{
-        if(!IsVisible||retiring||ContextMenu.IsOpen||pressed)return;
+        if(!IsVisible||retiring||ContextMenu.IsOpen||pressed||choosingSource)return;
         var current=GetForegroundWindow();
         if(current!=IntPtr.Zero&&current!=opener&&current!=new WindowInteropHelper(this).Handle)SetShown(false);
       };
@@ -259,6 +263,7 @@ namespace WceQuota {
     }
     void View(){
       send("view "+slot+" "+hours+" "+(open?"1":"0")+" "+selectedGroup[slot]);
+      MetricRequest();
     }
     internal void Accept(string json){
       var f=parser.Deserialize<GlassFrame>(json);
@@ -266,6 +271,8 @@ namespace WceQuota {
       frame=f;
       if(slot>=frame.profiles.Length)slot=0;
       if(f.slot==slot)selectedGroup[slot]=Current.index;
+      if(tokens&&f.local==localTokens&&f.slot==slot&&Current.usage!=null&&Current.usage.weekly==weekly)
+        weekOffset[slot]=Current.usage.offset;
       if(!open&&Width!=SmallWidth){Width=SmallWidth;Constrain();}
       Repaint();
     }
@@ -309,7 +316,8 @@ namespace WceQuota {
       var pt=e.GetPosition(face);
       if(Math.Abs(pt.X-glint)>4){glint=pt.X;plate.InvalidateVisual();}
       if(open){
-        double x=pt.X>=14&&pt.X<=358&&pt.Y>=235&&pt.Y<=339?Math.Max(0,Math.Min(1,(pt.X-43)/303)):-1;
+        double x=pt.X>=14&&pt.X<=358&&pt.Y>=(tokens?196:235)&&pt.Y<=343?
+          Math.Max(0,Math.Min(1,tokens?(pt.X-57)/279:(pt.X-43)/303)):-1;
         if(x!=inspect){inspect=x;face.InvalidateVisual();}
       }
       face.Cursor=!open||pt.Y<54?Cursors.SizeAll:inspect>=0?Cursors.Cross:Cursors.Arrow;
@@ -324,6 +332,7 @@ namespace WceQuota {
       if(e.Key==Key.Escape)Expand(false,false);
       else if(e.Key==Key.Enter&&!(e.OriginalSource is Button))Expand(!locked,!locked);
       else if(e.Key==Key.F5)send("refresh-current");
+      else if(open&&tokens&&(e.Key==Key.PageUp||e.Key==Key.PageDown))ShiftWeek(e.Key==Key.PageUp?1:-1);
       else if(e.Key==Key.Home)Home();
       else if(e.Key==Key.D1||e.Key==Key.D2)SelectSlot(e.Key==Key.D1?0:1);
       else if(e.Key==Key.Left||e.Key==Key.Right||e.Key==Key.Up||e.Key==Key.Down){
@@ -418,6 +427,8 @@ namespace WceQuota {
     void ControlsForState(){
       buttons.Clear();face.Children.Clear();hover="";
       if(!open)return;
+      ActionAt("quota","剩余额度",32,10,74,34,()=>SelectMetric(false));
+      ActionAt("tokens","Token 使用量",106,10,99,34,()=>SelectMetric(true));
       ActionAt("theme","切换深色或白色文字",212,10,34,34,Flip);
       ActionAt("refresh","刷新当前账号",250,10,34,34,()=>send("refresh-current"));
       ActionAt("pin","固定或取消固定展开面板",288,10,34,34,()=>{
@@ -428,6 +439,7 @@ namespace WceQuota {
         ActionAt("a","查看主号",20,56,166,34,()=>SelectSlot(0));
         ActionAt("b","查看副号",186,56,166,34,()=>SelectSlot(1));
       }
+      if(tokens){UsageControls();return;}
       ActionAt("group","切换额度组",18,94,336,101,()=>{
         var p=Current;if(p==null||p.total<2)return;
         selectedGroup[slot]=(p.index+1)%p.total;locked=true;View();
@@ -633,6 +645,7 @@ namespace WceQuota {
         Dot(x+16,73,3.75,Accent(i));
         Text(i==0?"主号":"副号",x+28,73,13,Ink,i==slot);
         string amount=w==null||LeftOf(w)==null?p==null||p.busy?"读取中…":"—":Label(w.mins)+"  "+Percent(LeftOf(w));
+        if(tokens&&w!=null&&LeftOf(w)!=null)amount=Label(w.mins)+"剩 "+Percent(LeftOf(w));
         Text(amount,x+width-14,73,12.5,Soft,true,2,dual?91:210);
       }
     }
@@ -733,13 +746,15 @@ namespace WceQuota {
       if(!open)Mini();
       else{
         Grip(19,27);
-        Text("Codex 额度",38,26,16.5,Ink,true);
+        MetricTabs();
         Cap("theme",229,light?"M16.9 12.7 A7.4 7.4 0 0 1 7.3 3.1 A7.5 7.5 0 1 0 16.9 12.7 Z":
           "M14 10 A4 4 0 1 1 6 10 A4 4 0 1 1 14 10 M10 1 L10 3 M10 17 L10 19 M1 10 L3 10 M17 10 L19 10 M3.5 3.5 L5 5 M15 15 L16.5 16.5 M15 5 L16.5 3.5 M3.5 16.5 L5 15");
         Cap("refresh",267,"M16.9 9 A7 7 0 1 0 16.6 13 M17 4 L17 9 L12 9");
         Cap("pin",305,"M6 3 L14 3 L13 6 L13 9 L16 12 L4 12 L7 9 L7 6 Z M10 12 L10 18",locked);
         Cap("close",343,"M5 12 L10 7 L15 12");
-        Tabs();Hero(Current);Graph(Current);
+        Tabs();
+        if(tokens)DrawUsage(Current);
+        else{Hero(Current);Graph(Current);}
         foreach(var b in buttons.Values)if(b.IsKeyboardFocused)
           d.DrawRoundedRectangle(null,Stroke(Accent(0),1.2),new Rect(Canvas.GetLeft(b),Canvas.GetTop(b),b.Width,b.Height),14,14);
       }

@@ -183,7 +183,8 @@ export class DesktopBridge {
         if(this.popup){
           if(e.revision!==rev||e.dismiss){
             const s=this.hub.entries[0];
-            data={day:s.error?null:s.snapshot?.day??null,at:s.snapshot?.at||0,dismiss:!!e.dismiss};
+            data={day:s.error?null:s.snapshot?.day??null,at:s.snapshot?.usageAt||s.snapshot?.at||0,
+              delayed:!!s.snapshot?.usageIssue,...this.popup.panel.title(),dismiss:!!e.dismiss};
             e.dismiss=false;
           }
         }else if(e.revision!==rev || e.sent!==e.hours || e.cleaned!==this.cleaned) {
@@ -214,6 +215,7 @@ export class DesktopBridge {
       }catch{await this.drop(id);this.nextList=0;}
     }));
     if(this.closing)return;
+    if(this.popup&&visible)this.popup.panel.readLocal(0);
     if(this.popup&&this.active)opened.push(this.popup.panel.slot);
     if(clear)this.clear();
     if(invalid)this.hub.invalidate(0);
@@ -226,6 +228,7 @@ export class DesktopBridge {
   }
   async close() {
     this.closing=true;
+    this.popup?.panel.stopLocal();
     this.hub.dispose();
     await this.detach();
   }

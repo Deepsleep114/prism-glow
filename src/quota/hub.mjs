@@ -58,6 +58,14 @@ export class QuotaHub {
       .then(({identity,snapshot})=>{
         if(this.closed||s.epoch!==epoch)return;
         if(s.identity && identity.id!==s.identity.id)this.journal.pause(index);
+        // A transient token-activity outage must not erase or relabel the
+        // preceding same-owner series as a new sample. Never store it on disk.
+        const prior=s.snapshot;
+        if(['offline','timeout'].includes(snapshot.usageIssue)&&identity.stable&&s.identity?.stable&&
+          identity.id===s.identity.id&&prior?.days?.length&&this.now()>=prior.usageAt&&
+          this.now()-prior.usageAt<15*MINUTE){
+          snapshot={...snapshot,days:prior.days,day:prior.day,usageAt:prior.usageAt};
+        }
         s.identity=identity;
         s.verified=true;
         s.failures=0;

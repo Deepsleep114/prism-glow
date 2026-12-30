@@ -90,19 +90,22 @@ export function sessionReader(tmpRoot=os.tmpdir()) {
 export function readProfile(options) {return readOnce(options)}
 
 // The service's reporting date need not match midnight in the user's time
-// zone. Keep the latest valid bucket and never infer a quota from token counts.
-export function latestTokenDay(result) {
-  if(!Array.isArray(result?.dailyUsageBuckets)||result.threadUsage)return null;
-  let latest=null;
+// zone. Keep only calendar dates and integers in memory. Reject conflicting
+// duplicates rather than adding them twice or treating missing data as zero.
+export function tokenDays(result) {
+  if(!Array.isArray(result?.dailyUsageBuckets)||result.threadUsage)return [];
+  const days=new Map();
   for(const row of result.dailyUsageBuckets) {
     const date=row?.startDate,n=row?.tokens;
     if(typeof date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isSafeInteger(n)||n<0)continue;
     const t=Date.parse(date+'T00:00:00Z');
     if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==date)continue;
-    if(!latest||date>latest.date)latest={date,count:n};
+    days.set(date,days.has(date)&&days.get(date)!==n?null:n);
   }
-  return latest;
+  return [...days.keys()].filter(date=>days.get(date)!==null).sort().slice(-3660)
+    .map(date=>({date,count:days.get(date)}));
 }
+export const latestTokenDay=result=>tokenDays(result).at(-1)??null;
 
 // Only the dedicated CLI instance speaks here. A request is never selected by
 // the renderer. Commands on the desktop have no route to this stdio pipe.
@@ -118,7 +121,8 @@ async function readOnce({exe,home,signal,timeoutMs,launch=spawn,clock=Date.now,
   try {
     return await new Promise((resolve,reject)=>{
       let child,finished=false,closed=false,killTimer, result, error;
-      let waitFor=0,limitReply,requestAt,before,pendingUpdate,buffer='',reRead=false,day=null,usageTimer;
+      let waitFor=0,limitReply,requestAt,before,pendingUpdate,buffer='',reRead=false,days=[],usageTimer;
+      let usageIssue=usage?'timeout':'',usageAt=0;
       // Cold CLI initialization and the network round trip have independent
       // deadlines. An explicit timeout still caps the entire transaction.
       let timer=setTimeout(()=>finish('timeout'),timeoutMs??90_000);
@@ -175,6 +179,7 @@ async function readOnce({exe,home,signal,timeoutMs,launch=spawn,clock=Date.now,
         if(msg.error) {
           if(waitFor===2 && msg.error.code===-32602){askLimits(true);return;}
           if(waitFor===5&&classify(msg.error)!=='login'&&classify(msg.error)!=='limited'){
+            usageIssue=classify(msg.error);
             checkAgain();return;
           }
           finish(classify(msg.error));return;
@@ -204,7 +209,8 @@ async function readOnce({exe,home,signal,timeoutMs,launch=spawn,clock=Date.now,
             send({method:'account/usage/read',id:5,params:{}});
           }else checkAgain();
         } else if(waitFor===5){
-          day=latestTokenDay(r);
+          days=tokenDays(r);
+          usageAt=clock();usageIssue=days.length?'':'missing';
           checkAgain();
         } else if(waitFor===3) {
           const after=ownerOf(r);
@@ -217,7 +223,7 @@ async function readOnce({exe,home,signal,timeoutMs,launch=spawn,clock=Date.now,
           const workspace=before.bucketOwner||(before.workspace===after.workspace?before.workspace:null);
           const id=before.user&&workspace?hash([before.user,workspace]):randomUUID();
           finish(null,{identity:{id,stable,known:!!(before.user&&workspace)},
-            snapshot:usage?{...(pendingUpdate||limitReply),day}:pendingUpdate||limitReply});
+            snapshot:usage?{...(pendingUpdate||limitReply),day:days.at(-1)??null,days,usageAt,usageIssue}:pendingUpdate||limitReply});
         }
       }
       try {

@@ -51,13 +51,13 @@ fs.mkdirSync(inside,{recursive:true});
 for(const name of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','bin/quota-island.mjs',
   'src/platform/codex-env.mjs','src/platform/linux-codex.mjs','src/platform/win-codex-helper.ps1',
   'src/platform/win-codex-native.cs','src/cdp/transport.mjs','src/cdp/target-filter.mjs',
-  'src/daemon/wallpaper-engine/library.mjs','src/daemon/wallpaper-engine/webm.mjs',
+  'src/daemon/local-usage.mjs','src/daemon/wallpaper-engine/library.mjs','src/daemon/wallpaper-engine/webm.mjs',
   'src/daemon/wallpaper-engine/windows.mjs',
   ...['reader.mjs','model.mjs','hub.mjs','journal.mjs','desktop.mjs','floating.mjs','bundle.mjs',
     'ui/format.js','ui/plot.js','ui/layout.js','ui/island.js','ui/island.html','ui/island.css','ui/trigger.js',
     'glass/core.js','glass/glass.css','glass/surface.js','glass/optics.js','glass/button.js',
     'glass/LICENSE-MIT','glass/qyin-runtime.json','windows/QuotaIsland.cs','windows/GlassWindow.cs',
-    'windows/ClearRim.cs','windows/LocalLens.cs','windows/MonitorBackdrop.cs','windows/QuotaIsland.manifest',
+    'windows/ClearRim.cs','windows/LocalLens.cs','windows/MonitorBackdrop.cs','windows/TokenChart.cs','windows/QuotaIsland.manifest',
     'windows/token-monitor/DockBackdrop.cs','windows/token-monitor/NativeCurve.cs','windows/token-monitor/LICENSE',
     'windows/build.mjs','windows/启动说明.txt'].map(file=>'src/quota/'+file)
 ])copy(name);
@@ -68,7 +68,7 @@ execFileSync(compiler,['/nologo','/target:winexe','/optimize+','/platform:anycpu
   '/out:'+file,'/win32icon:'+ico,'/win32manifest:'+path.join(source,'QuotaIsland.manifest'),
   '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll',
   ...['WindowsBase','PresentationCore','PresentationFramework','WindowsFormsIntegration'].map(d=>'/r:'+path.join(path.dirname(compiler),'WPF',d+'.dll')),
-  ...['QuotaIsland.cs','GlassWindow.cs','ClearRim.cs','LocalLens.cs','MonitorBackdrop.cs'].map(f=>path.join(source,f))],{windowsHide:true,stdio:'inherit'});
+  ...['QuotaIsland.cs','GlassWindow.cs','ClearRim.cs','LocalLens.cs','MonitorBackdrop.cs','TokenChart.cs'].map(f=>path.join(source,f))],{windowsHide:true,stdio:'inherit'});
 // Token Monitor's unmodified Windows 11 backdrop is built from the two
 // accompanying MIT sources. Use only the Windows/.NET references on disk.
 const gac=name=>{
