@@ -5,6 +5,10 @@ let config = initial, disposed = false, dock, effects, mascot, caret, paper, col
 let thumbs = Object.create(null), heat;
 const lifetime = new AbortController();
 const reducedQuery = win.matchMedia('(prefers-reduced-motion: reduce)');
+// Chromium can consume a pending MediaQueryList change if an animation frame
+// reads .matches before the change event is dispatched. Sample once, then use
+// the event value; the pointer and frame paths never poll the observed query.
+let systemReducedMotion = reducedQuery.matches;
 const listen = (target, event, fn, options = {}) =>
   target?.addEventListener(event, fn, { ...options, signal: lifetime.signal });
 const setAttr = (el, name, val) => {
@@ -15,7 +19,7 @@ const mode = () => config.themeMode === 'auto' ? (de.dataset.theme === 'light' ?
 const palette = () => mode() === 'dark' ? config.darkPalette : config.lightPreset;
 const spectrum = () => config.accent !== 'follow' ? config.accent :
   ['warm', 'alabaster'].includes(palette()) ? 'warm' : 'default';
-const motion = () => config.enabled && !reducedQuery.matches && de.dataset.reducedMotion !== 'true' ? config.motionLevel : 'off';
+const motion = () => config.enabled && !systemReducedMotion && de.dataset.reducedMotion !== 'true' ? config.motionLevel : 'off';
 const moving = () => ['smooth', 'ultra'].includes(motion());
 const text = (zh, en) => (config.language === 'auto' ? de.lang || navigator.language : config.language).startsWith('zh') ? zh : en;
 const composerSel = '[data-composer-surface-variant]';
@@ -291,7 +295,10 @@ function boot() {
     });
     styleChanges.observe(doc.head, { childList: true });
     lifetime.signal.addEventListener('abort', () => { hostChanges.disconnect(); styleChanges.disconnect(); });
-    listen(reducedQuery, 'change', applyAll);
+    listen(reducedQuery, 'change', event => {
+      systemReducedMotion = event.matches;
+      applyAll();
+    });
     win.__codexPrismApplyHostState = (next, includesMedia, engineSupport=false) => {
       if (disposed || !next) return false;
       dock.engineSupport=engineSupport===true;

@@ -5109,6 +5109,21 @@ test('Glow switches glass finishes without replacing media and pointer light res
   assert.equal(await p.locator('#codex-prism-wallpaper-layer').count(),0);
 });
 
+test('pointer movement cannot consume a pending system motion preference change',async t=>{
+  const p=await fixture(t,{motionLevel:'smooth',wallpaper:{enabled:true,scene:'aurora',pointerLight:true}});
+  p.setDefaultTimeout(3000);
+  const light=p.locator('.glow-halo');
+  for(let i=0;i<8;i++){
+    await p.mouse.move(100+2*i,210);
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await light.waitFor({state:'detached'});
+    assert.equal(await p.locator('html').getAttribute('data-codex-prism-motion'),'off');
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    await light.waitFor({state:'attached'});
+    assert.equal(await p.locator('html').getAttribute('data-codex-prism-motion'),'smooth');
+  }
+});
+
 test('Glow usage is opt-in, correctly compares models and forgets the snapshot and late replies',async t=>{
   const open=await taskWindows(t);
   const p=await open('index');
