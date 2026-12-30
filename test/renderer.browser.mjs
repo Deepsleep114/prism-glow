@@ -4402,7 +4402,8 @@ test('Wallpaper Engine dock restores selection, audio, disabled and playback mod
   assert.equal(await switches.last().getAttribute('aria-checked'),'true');
   await switches.first().click();
   const off=await page.evaluate(()=>window.saved);
-  assert.deepEqual(off,{type:'enginePreferences',...initial,on:false});
+  assert.match(off.saveId,/^[a-f0-9-]{32,36}$/i);
+  assert.deepEqual(off,{type:'enginePreferences',saveId:off.saveId,revision:1,...initial,on:false});
   await page.evaluate(()=>window.__codexPrismEnginePanel.dispose());
   await attach(off);
   assert.equal(await switches.first().getAttribute('aria-checked'),'false');
@@ -4413,7 +4414,10 @@ test('Wallpaper Engine dock restores selection, audio, disabled and playback mod
   assert.equal(await page.evaluate(()=>window.saved.audible),false);
   await card.locator('[data-mode=eco]').click();
   await card.locator('[aria-label=River]').click();
-  assert.deepEqual(await page.evaluate(()=>window.saved),{type:'enginePreferences',uid:'2',on:true,mode:'eco',audible:false});
+  const saved = await page.evaluate(()=>window.saved);
+  assert.match(saved.saveId,/^[a-f0-9-]{32,36}$/i);
+  assert.notEqual(saved.saveId,off.saveId);
+  assert.deepEqual(saved,{type:'enginePreferences',saveId:saved.saveId,revision:3,uid:'2',on:true,mode:'eco',audible:false});
   assert.equal(await switches.last().isDisabled(),true);
   await page.evaluate(()=>window.__codexPrismEnginePanel.dispose());
   assert.equal(await card.count(),0);

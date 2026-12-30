@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for v0.3.11. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-27 for Source Wallpapers 1.0.1.
@@ -8,8 +8,11 @@ export function movie(rev, mime = 'video/mp4', externalMusic = false, directURL,
   let music,
     musicURL,
     musicFailed = false;
-  if (window.__codexPrismEngineMedia || window.__codexPrismEnginePanel?.read(-1, '').revision !== rev)
-    return false;
+  if (window.__codexPrismEngineMedia) return false;
+  const state = window.__codexPrismEnginePanel?.read(-1, '');
+  if (!state || state.revision !== rev || state.on === false) return false;
+  // Settings can change while opening a URL and again before the first frame.
+  options = { ...options, ...state.hq };
   const l = document.getElementById('codex-prism-wallpaper-layer'),
     old = l?.querySelector('video.cp-wp-media,img.cp-wp-media');
   if (!old) throw Error('Missing original');
@@ -188,7 +191,11 @@ export function movie(rev, mime = 'video/mp4', externalMusic = false, directURL,
   window.__codexPrismEngineMedia = {
     clean,
     stats,
-    tune(value) { glass?.update(value); },
+    tune(value) {
+      if (!live) return;
+      options = { ...options, ...value };
+      glass?.update(options);
+    },
     append(id, b, soundtrack = false) {
       if (!live || id !== rev || (soundtrack ? !externalMusic || !url || music : url)) return false;
       beat = Date.now();
@@ -633,11 +640,38 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
   sound.type = 'button';
   sound.setAttribute('role', 'switch');
   sound.append(el('span', ''));
+  const saveWarning = el('div', 'we-save-warning'), saveMessage = el('span', 'hint'),
+    retrySave = el('button', 'chip');
+  saveWarning.setAttribute('role', 'alert');
+  saveWarning.hidden = true;
+  retrySave.type = 'button';
+  retrySave.onclick = save;
+  saveWarning.append(saveMessage, retrySave);
+  let pendingSave, saveTimer;
+  function saveResult(id, ok) {
+    if (!pendingSave || id !== pendingSave) return false;
+    clearTimeout(saveTimer);
+    // A timeout is provisional: the same request can still succeed later.
+    if (typeof ok === 'boolean') pendingSave = null;
+    retrySave.disabled = false;
+    saveWarning.hidden = ok === true;
+    return true;
+  }
   function save() {
-    window.__codexPrismHostCall?.(
-      JSON.stringify({ type: 'enginePreferences', uid: chosen.id, on, mode, audible,
-        ...(customized ? { hq } : {}) }),
-    );
+    // Several slider edits can share one playback revision. A delayed reply
+    // must not dismiss a later error or revive an out-of-date warning.
+    const saveId = crypto.randomUUID?.() ??
+      Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+    pendingSave = saveId;
+    clearTimeout(saveTimer);
+    retrySave.disabled = true;
+    saveTimer = setTimeout(() => saveResult(saveId), 6000);
+    try {
+      window.__codexPrismHostCall(
+        JSON.stringify({ type: 'enginePreferences', saveId, revision, uid: chosen.id, on, mode, audible,
+          ...(customized ? { hq } : {}) }),
+      );
+    } catch { saveResult(saveId, false); }
   }
   sound.onclick = () => {
     audible = !audible;
@@ -668,6 +702,7 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
 #prism-wallpaper-engine .we-hq button{white-space:normal;line-height:1.3;min-height:26px;font-size:11px}
 #prism-wallpaper-engine .we-hq .we-choices{display:grid;gap:6px}
 #prism-wallpaper-engine .we-short{font-size:11px;color:var(--ink-muted)}
+#prism-wallpaper-engine .we-save-warning{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 #prism-wallpaper-engine [hidden]{display:none!important}
 `,
   );
@@ -677,13 +712,7 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
     tabs = el('div', 'segments wide'),
     current = el('div', 'we-title');
   const picks = [];
-  for (const id of [
-    'all',
-    'scene',
-    'video',
-    'local',
-    ...(items.some((i) => i.web || i.kind === 'web') ? ['web'] : []),
-  ]) {
+  for (const id of ['all', 'scene', 'video', 'local', 'web']) {
     const b = el('button', 'segment');
     b.type = 'button';
     b.dataset.filter = id;
@@ -694,28 +723,29 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
     };
     tabs.append(b);
   }
+  function setCard(b, item) {
+    b.title = item.title;
+    b.setAttribute('aria-label', item.title);
+    const img = b.firstElementChild;
+    if (item.thumb) img.src = item.thumb;
+    else img.removeAttribute('src');
+    b.lastElementChild.textContent = item.title;
+  }
   for (const item of items) {
     const b = el('button', 'we-pick'),
       img = el('img', '');
     b.type = 'button';
-    b.title = item.title;
-    b.setAttribute('aria-label', item.title);
     img.alt = '';
-    if (item.thumb) img.src = item.thumb;
-    b.append(img, el('span', '', item.title));
+    b.append(img, el('span', ''));
+    setCard(b, item);
     b.onclick = () => {
       if (chosen === item && on && status !== 'error') return;
       if (!document.querySelector('#codex-prism-wallpaper-layer :is(video,img).cp-wp-media')) return;
       chosen = item;
       handoff = asking = false;
       audible = false;
-      error = false;
-      revision++;
       on = true;
-      status = '';
-      window.__codexPrismEngineMedia?.clean();
-      save();
-      paint();
+      restart();
     };
     grid.append(b);
     picks.push([b, item]);
@@ -725,6 +755,8 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
   info.append(badge,liveData);
   const translations = [];
   const words=(target,zh,en)=>{translations.push([target,zh,en]);return target;};
+  words(saveMessage, '工坊设置未保存，重启后可能恢复旧设置。', 'Workshop settings were not saved. Restarting may restore the previous settings.');
+  words(retrySave, '重试保存', 'Retry save');
   function group(id,zh,en,choices,update) {
     const section=el('div','we-choices'), buttons = el('div','segments wide');
     buttons.setAttribute('role','group');
@@ -754,7 +786,11 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
   const select=(name,value,reload)=>{
     if (hq[name]===value) return;
     hq[name]=value; customized=true;
-    if (reload && on) return restart();
+    if (reload && on) {
+      // A new scene process would execute the web project again.
+      if (handoff) { handoff=false; asking=true; }
+      return restart();
+    }
     window.__codexPrismEngineMedia?.tune?.(hq);
     save(); paint();
   };
@@ -770,7 +806,7 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
       restart();
     } else { asking=false; paint(); }
   });
-  words(warningText,'仅对信任的壁纸启用。网页在 Wallpaper Engine 中运行，可能联网或发声。切换或重启后恢复本地模式。','Only for trusted wallpapers. WE runs its web code and may use network or audio. Resets on switch or restart.');
+  words(warningText,'仅对信任的壁纸启用。网页在 Wallpaper Engine 中运行，可能联网或发声。每次重新启动网页都需要确认。','Only for trusted wallpapers. WE runs its web code and may use network or audio. Confirm each new launch.');
   warning.append(warningText,confirm.section);
   const pixels=group('resolution','场景分辨率','Scene resolution',[[0,'原生','Native'],[1080,'1080p','1080p'],[1440,'1440p','1440p'],[2160,'4K','4K']],v=>select('resolution',v,true));
   const fps=group('fps','渲染上限','Frame limit', [24,30,60].map(n=>[n,n+' FPS',n+' FPS']),v=>select('fps',v,!chosen.rain||handoff));
@@ -793,7 +829,7 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
     sliders.append(line);
   }
   box.append(info,source.section,warning,effect.section,sliders,pixels.section,fps.section);
-  card.append(css, head, tabs, grid, current, bar, box, row, note);
+  card.append(css, head, saveWarning, tabs, grid, current, bar, box, row, note);
   let translate=(zh)=>zh;
   function measure() {
     if (!card.isConnected) return;
@@ -806,21 +842,19 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
       tr('原片直放','Source video');
     const size = s?.width && s?.height ? s.width+'×'+s.height : '';
     const speed = s?.paused ? tr('暂停','Paused') : s?.fps ?
-      (fx && s?.glFps && hq.fps<60 ? tr('雨滴 ','FX ')+s.glFps : s.fps)+' FPS' : '';
+      (fx && s?.glFps ? tr('雨滴 ','FX ')+s.glFps : s.fps)+' FPS' : '';
     const label = [size,speed].filter(Boolean).join(' · ');
     if (badge.textContent!==origin) badge.textContent=origin;
     if (liveData.textContent!==label) liveData.textContent=label;
     info.title='Source Wallpapers 1.0.1'+(s?.glFps ? ' · WebGL '+s.glFps+' FPS' : '');
   }
   function change(next, m) {
-    if (!next) handoff = asking = false;
-    if (next !== on || (m !== mode && on)) {
-      revision++;
-      window.__codexPrismEngineMedia?.clean();
-    }
+    if (next === on && m === mode) return;
+    const reload = on || next;
+    handoff = asking = false;
     on = next;
     mode = m;
-    status = '';
+    if (reload) return restart();
     save();
     paint();
   }
@@ -841,7 +875,9 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
     for (const [node,zh,en] of translations) node.textContent=tr(zh,en);
     const available = !!document.querySelector('#codex-prism-wallpaper-layer :is(video,img).cp-wp-media');
     const names = cn ? ['全部', '场景', '视频', '本地', '网页'] : ['All', 'Scenes', 'Videos', 'Local', 'Web'];
+    const hasWeb = items.some(item => item.web || item.kind === 'web');
     [...tabs.children].forEach((b, i) => {
+      b.hidden = b.dataset.filter === 'web' && !hasWeb;
       b.textContent = names[i];
       b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
     });
@@ -902,8 +938,8 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
         ? isVideo
           ? tr('播放失败，点击缩略图重试', 'Video unavailable. Select to retry.')
           : tr(
-              '请先启动 64 位 Wallpaper Engine，点击缩略图重试',
-              'Start 64-bit Wallpaper Engine and select to retry',
+                '请检查 64 位 Wallpaper Engine，点击缩略图重试',
+                'Check 64-bit Wallpaper Engine and select to retry',
             )
         : !on
           ? tr('已关闭', 'Off')
@@ -939,6 +975,8 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
   }
   function dispose() {
     clearInterval(timer);
+    clearTimeout(saveTimer);
+    pendingSave = null;
     observer.disconnect();
     card.remove();
     window.__codexPrismEngineMedia?.clean();
@@ -952,13 +990,33 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
   window.__codexPrismEnginePanel = {
     sourceVersion:'1.0.1',
     dispose,
+    saveResult,
+    endHandoff(rev) {
+      if (revision !== rev || !handoff) return false;
+      handoff = asking = false;
+      restart();
+      return true;
+    },
+    refreshItem(rev, item) {
+      if (revision !== rev || !on || handoff || chosen.id !== item?.id) return false;
+      const [button] = picks.find(([, entry]) => entry === chosen);
+      // Keep the click handler's object identity but discard obsolete fields.
+      for (const key of Object.keys(chosen)) delete chosen[key];
+      Object.assign(chosen, item);
+      asking = false;
+      if (!chosen.audio) audible = false;
+      if (filter !== chosen.kind && !(filter === 'web' && chosen.web)) filter = 'all';
+      setCard(button, chosen);
+      paint();
+      return true;
+    },
     disable: () => {
       if (on) change(false, mode);
     },
     read(rev, result, fault = false) {
       beat = Date.now();
       misses = 0;
-      if (rev === revision && fault && !error) {
+      if (rev === revision && on && fault && !error) {
         error = true;
         audible = false;
         paint();
@@ -979,6 +1037,7 @@ export function controls(initial, items, defaults = {resolution:0,fps:60,rain:tr
         uid: chosen.id,
         hq:{ ...hq },
         handoff:!!handoff,
+        hidden: document.hidden,
         available: !!document.querySelector('#codex-prism-wallpaper-layer :is(video,img).cp-wp-media'),
       };
     },

@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-27 for Source Wallpapers 1.0.1: original media and scene metadata.
 // Modified 2026-12-21 for platform-native catalog paths.
@@ -272,27 +272,62 @@ export async function checkedMovie(item) {
   check(st.mtimeMs === mtime && st.size === size);
   return { file: p, size, mime };
 }
-export async function catalog(root, signal, { getSteam = steamPath, previews = thumbnails } = {}) {
-  const { libraries, exe } = await locate(signal, getSteam);
-  const list = [];
-  const ids=new Set();
+// A preset may precede its base project or live on a different Steam drive.
+// Only directories actually listed by Steam are eligible, never a path from
+// project.json. Index names, not file contents, so a retry can read one item.
+async function projectIndex(libraries, exe, signal) {
+  const groups = [], workshop = new Map();
   for (const steam of [...libraries,null]) {
+    signal?.throwIfAborted();
     const local=steam===null;
     const parent = local
       ? path.join(path.dirname(exe), 'projects', 'myprojects')
       : path.join(steam, 'workshop', 'content', '431960');
     const entries = await fs.readdir(parent, { withFileTypes: true }).catch(() => []);
+    const projects = entries.filter(e => e.isDirectory() && (local || /^\d+$/.test(e.name)));
+    groups.push({ local, parent, entries: projects });
+    if (!local) for (const { name } of projects) {
+      if (!workshop.has(name)) workshop.set(name, []);
+      workshop.get(name).push(parent);
+    }
+  }
+  return { groups, workshop };
+}
+
+async function presetBackground(workshop, parent, id, signal) {
+  const locations = workshop.get(id);
+  if (!locations) return;
+  // Stable order: same library first, then the original Steam discovery order.
+  const ordered = locations.includes(parent) ? [parent, ...locations.filter(p => p !== parent)] : locations;
+  for (const location of ordered) {
+    signal?.throwIfAborted();
+    try {
+      const dir = path.join(location, id);
+      check((await fs.lstat(dir)).isDirectory());
+      const base = await readJSON(await file(dir, 'project.json'));
+      check(base.type?.toLowerCase() === 'web' && !base.dependency);
+      const media = await original(dir, base, id);
+      if (media) return { dir, media };
+    } catch { /* A duplicate in another library may still be usable. */ }
+  }
+}
+
+export async function catalog(root, signal, { getSteam = steamPath, previews = thumbnails, onlyId } = {}) {
+  const { libraries, exe } = await locate(signal, getSteam);
+  const { groups, workshop } = await projectIndex(libraries, exe, signal);
+  const list = [];
+  const ids=new Set();
+  for (const { local, parent, entries } of groups) {
     for (const entry of entries) {
       signal?.throwIfAborted();
-      if (!entry.isDirectory() || (!local && !/^\d+$/.test(entry.name))) continue;
       try {
-        const dir = path.join(parent, entry.name),
-          project = await file(dir, 'project.json'),
-          m = await readJSON(project);
         const id = local
           ? 'local-' + createHash('sha256').update(entry.name).digest('hex').slice(0, 12)
           : entry.name;
-        if (ids.has(id)) continue;
+        if ((onlyId !== undefined && id !== onlyId) || ids.has(id)) continue;
+        const dir = path.join(parent, entry.name);
+        check((await fs.lstat(dir)).isDirectory());
+        const project = await file(dir, 'project.json'), m = await readJSON(project);
         const kind = local && m.file === 'scene.json' ? 'local' : String(m.type).toLowerCase();
         const item = {
           id,
@@ -310,22 +345,22 @@ export async function catalog(root, signal, { getSteam = steamPath, previews = t
             pages.set(item, { dir, project, files });
             item.webEngine = true;
           }
-          Object.assign(item, await webMedia(dir, m, id));
+          let media = await webMedia(dir, m, id).catch(() => null);
           // A colour-only preset may refer to a separate subscribed web item.
           // Inherit only a verified background, never a dependency chain, script
           // or external path. Keep the preset's own preview if anything is missing.
-          if (!local && item.kind==='web' && typeof m.dependency==='string' &&
+          if (!local && (!media || media.kind==='web') && typeof m.dependency==='string' &&
             /^\d+$/.test(m.dependency) && m.dependency!==id &&
             Object.keys(m.preset||{}).every(key=>key==='schemecolor')) {
-            try {
-              const folder=path.join(parent,m.dependency);
-              check((await fs.lstat(folder)).isDirectory());
-              const base=await readJSON(await file(folder,'project.json'));
-              check(base.type?.toLowerCase()==='web'&&!base.dependency);
-              const source=await original(folder,base,m.dependency);
-              if (source) {Object.assign(item,source); mediaDir=folder; item.inherited=true;}
-            } catch {}
+            const base = await presetBackground(workshop, parent, m.dependency, signal);
+            if (base) {
+              media = base.media;
+              mediaDir = base.dir;
+              item.inherited = true;
+            }
           }
+          check(media);
+          Object.assign(item, media);
           item.size = (await fs.stat(item.file)).size;
         } else if (kind === 'video') {
           Object.assign(item, await videoInfo(await file(dir, m.file)));
@@ -344,8 +379,11 @@ export async function catalog(root, signal, { getSteam = steamPath, previews = t
         item.preview = await file(path.join(root, 'engine-thumbnails'), id + '.jpg').catch(() =>
           file(dir, m.preview).catch(() => ''),
         );
+        if (!item.preview && item.inherited && item.kind === 'image' && item.size <= 16 * 1024 ** 2)
+          item.preview = item.file;
         if (item.file) {
-          const st = await fs.stat(item.file);
+          const st = await fs.lstat(item.file);
+          check(st.isFile());
           movies.set(item, {
             file: item.file,
             dir:mediaDir,
@@ -363,8 +401,8 @@ export async function catalog(root, signal, { getSteam = steamPath, previews = t
       }
     }
   }
-  if (!list.length) return [];
   signal?.throwIfAborted();
+  if (!list.length) return [];
   const thumbs = await previews(
     list.map((a) => a.preview),
     signal,

@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { controls, movie } from '../src/daemon/wallpaper-engine/renderer.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const launch = process.env.PRISM_BROWSER_PATH
+  ? { executablePath: process.env.PRISM_BROWSER_PATH } : { channel: process.platform === 'linux' ? 'chrome' : 'msedge' };
+const browser = await chromium.launch({ ...launch, headless: true });
+after(() => browser.close());
+const clip = fileURLToPath(new URL('../assets/spectrum/Prism-Spectrum-30.mp4', import.meta.url));
+
+async function panel(t, item) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.route('**/*', route => route.request().url().endsWith('/sample.mp4')
+    ? route.fulfill({ path: clip, contentType: 'video/mp4' })
+    : route.fulfill({ contentType: 'text/html', body:
+      '<div id="codex-prism-wallpaper-layer" style="position:fixed;inset:0;z-index:-1;overflow:hidden">' +
+      '<img class="cp-wp-media"></div><div id="codex-prism-dock-host"></div>' }));
+  await page.goto('https://prism.invalid/');
+  await page.evaluate(() => {
+    const root = document.getElementById('codex-prism-dock-host').attachShadow({ mode: 'open' });
+    root.innerHTML = '<div id="prism-panel" data-active-tab="wallpaper"><div class="themes"><button class="switch" aria-label="Wallpaper"></button></div></div>';
+    window.saved = [];
+    window.__codexPrismHostCall = value => window.saved.push(JSON.parse(value));
+  });
+  const cards = [{ id: '1', title: 'Fixture', audio: true, ...item }];
+  const initial = { uid: '1', mode: 'live', on: true, audible: false };
+  assert.equal(await page.evaluate('(' + controls.toString() + ')(' + JSON.stringify(initial) + ',' + JSON.stringify(cards) + ')'), true);
+  return page;
+}
+
+for (const direct of [false, true]) {
+  test('Rain follows changes before mount and decoding over ' + (direct ? 'a direct URL' : 'chunks'), async t => {
+    const page = await panel(t, { kind: 'video', web: true, rain: true });
+    await page.evaluate(async ({ source, direct }) => {
+      const clip = await (await fetch('/sample.mp4')).blob();
+      const startMovie = Function('return (' + source + ')')();
+      const state = window.__codexPrismEnginePanel.read(-1, '');
+      const card = document.getElementById('codex-prism-dock-host').shadowRoot;
+      const act = (group, value) => card.querySelector('[data-group=' + group + '] [data-value="' + value + '"]').click();
+      act('fps', 24); // The service options are stale by the time the movie mounts.
+      window.effects = [];
+      const probe = (video, stats, cfg) => {
+        window.effects.push({ ...cfg });
+        return { update: next => window.effects.push({ ...next }), dispose() {} };
+      };
+      const tune = () => {
+        const slider = card.querySelector('input[name=amount]');
+        slider.value = '77';
+        slider.dispatchEvent(new Event('input'));
+        act('glass', false);
+      };
+      if (direct) tune(); // No media instance yet to receive a tune() notification.
+      const url = direct ? URL.createObjectURL(clip) : null;
+      if (!startMovie(state.revision, 'video/mp4', false, url, null, 0, state.hq, probe)) throw Error('mount');
+      const media = window.__codexPrismEngineMedia;
+      if (!direct) {
+        const bytes = new Uint8Array(await clip.arrayBuffer());
+        for (let i = 0; i < bytes.length; i += 150000) media.append(0, bytes.subarray(i, i + 150000).toBase64());
+        tune(); // Media exists, but decoding has not started.
+        media.append(0, '');
+      }
+    }, { source: movie.toString(), direct });
+    await page.waitForFunction(() => window.effects.length > 0);
+    const initial = await page.evaluate(() => window.effects);
+    assert.equal(initial.length, 1);
+    assert.equal(initial[0].amount, 77);
+    assert.equal(initial[0].fps, 24);
+    assert.equal(initial[0].rain, false);
+    await page.locator('[data-group=glass] [data-value=true]').click();
+    assert.deepEqual(await page.evaluate(() => window.effects.map(x => x.rain)), [false, true]);
+  });
+}
+
+test('Audio faults follow only the current playback and retries stay muted', async t => {
+  const page = await panel(t, { kind: 'scene' });
+  const switches = page.locator('#prism-wallpaper-engine [role=switch]');
+  const audio = switches.last();
+  await audio.click();
+  await page.evaluate(() => window.__codexPrismEnginePanel.read(0, 'play', true));
+  assert.equal(await audio.isDisabled(), true);
+  await switches.first().click();
+  await switches.first().click();
+  await page.evaluate(() => window.__codexPrismEnginePanel.read(0, 'play', true));
+  assert.equal(await audio.isEnabled(), true);
+  assert.equal(await audio.getAttribute('aria-checked'), 'false');
+  await page.evaluate(() => window.__codexPrismEnginePanel.read(2, 'play', true));
+  assert.equal(await audio.isDisabled(), true);
+  await page.locator('[data-mode=eco]').click();
+  assert.equal(await audio.isEnabled(), true);
+  assert.equal(await audio.getAttribute('aria-checked'), 'false');
+});
+
+test('Failed preference saves can be retried without restoring playback or accepting a stale reply', async t => {
+  const page = await panel(t, { kind: 'scene' });
+  const power = page.locator('#prism-wallpaper-engine [role=switch]').first();
+  const warning = page.getByRole('alert');
+  await power.click();
+  const first = await page.evaluate(() => window.saved.at(-1));
+  assert.ok(first.saveId);
+  assert.equal(first.revision, 1);
+  await page.evaluate(id => window.__codexPrismEnginePanel.saveResult(id, false), first.saveId);
+  assert.match(await warning.textContent(), /not saved/i);
+  assert.equal(await power.getAttribute('aria-checked'), 'false');
+  await warning.getByRole('button').click();
+  const retry = await page.evaluate(() => window.saved.at(-1));
+  assert.notEqual(first.saveId, retry.saveId);
+  assert.equal(retry.on, false);
+  await page.evaluate(([a, b]) => {
+    const panel = window.__codexPrismEnginePanel;
+    panel.saveResult(b, true);
+    panel.saveResult(a, false);
+  }, [first.saveId, retry.saveId]);
+  assert.equal(await warning.isVisible(), false);
+  assert.equal(await power.getAttribute('aria-checked'), 'false');
+});
+
+test('Web execution requires a fresh confirmation after restart or capture termination', async t => {
+  const page = await panel(t, { kind: 'web', web: true, webEngine: true });
+  const read = () => page.evaluate(() => window.__codexPrismEnginePanel.read(-1, ''));
+  const start = async () => {
+    await page.locator('[data-group=source] [data-value=true]').click();
+    await page.locator('[data-group=confirm] [data-value=true]').click();
+    assert.equal((await read()).handoff, true);
+  };
+  await start();
+  await page.locator('[data-group=resolution] [data-value="1080"]').click();
+  assert.equal((await read()).handoff, false);
+  await page.locator('[data-group=confirm] [data-value=true]').click();
+  const revision = (await read()).revision;
+  await page.evaluate(rev => window.__codexPrismEnginePanel.endHandoff(rev), revision - 1);
+  assert.equal((await read()).handoff, true);
+  await page.evaluate(rev => window.__codexPrismEnginePanel.endHandoff(rev), revision);
+  assert.equal((await read()).handoff, false);
+  assert.equal(await page.evaluate(() => window.saved.some(msg => 'handoff' in msg)), false);
+});
+
+test('A missing save acknowledgement warns the user and a matching late receipt clears the warning', async t => {
+  const page = await panel(t, { kind: 'scene' });
+  const warning = page.getByRole('alert');
+  await page.clock.install();
+  await page.locator('[data-mode=eco]').click();
+  await page.clock.fastForward(6500);
+  assert.equal(await warning.isVisible(), true);
+  await page.evaluate(() => window.__codexPrismEnginePanel.saveResult(window.saved.at(-1).saveId, true));
+  assert.equal(await warning.isVisible(), false);
+  await page.evaluate(() => { delete window.__codexPrismHostCall; });
+  await page.locator('[data-mode=live]').click();
+  assert.equal(await warning.isVisible(), true);
+});
+
+test('A refreshed card replaces obsolete fields only for the current selection', async t => {
+  const page = await panel(t, { kind: 'video', web: true, webEngine: true, rain: true });
+  const fresh = { id: '1', kind: 'image', title: 'Updated', audio: false };
+  const replace = (rev, card) => page.evaluate(([r, c]) => window.__codexPrismEnginePanel.refreshItem(r, c), [rev, card]);
+  assert.equal(await replace(17, fresh), false);
+  assert.equal(await replace(0, { ...fresh, id: '2' }), false);
+  assert.equal(await replace(0, fresh), true);
+  assert.equal(await page.locator('.we-pick[aria-label=Updated]').innerText(), 'Updated');
+  assert.equal(await page.locator('[data-group=glass]').isVisible(), false);
+  assert.equal(await page.locator('[data-group=source]').isVisible(), false);
+  assert.equal(await page.locator('#prism-wallpaper-engine [role=switch]').last().isDisabled(), true);
+});

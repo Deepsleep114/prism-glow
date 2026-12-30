@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 // Source Wallpapers 1.0.1 · 2026-12-27. Independent rain-on-glass adapter.
 // Serialized as a self-contained function. The only texture is the authorized
@@ -13,14 +13,21 @@ export function rainGlass(video, stats, initial) {
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const W = 1080 * width / height, H = 1080;
-  const gl = canvas.getContext('webgl2', {
+  // A movie can finish loading while the user has selected "Video only".
+  // Keep the layout placeholder but defer shader, buffer and GPU allocation.
+  const context = () => canvas.getContext('webgl2', {
     alpha: true, antialias: false, depth: false, stencil: false,
     premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance',
   });
-  if (!gl) { stats.effect = 'unavailable'; return; }
+  let gl;
+  if (initial.rain && initial.amount) {
+    gl = context();
+    if (!gl) { stats.effect = 'unavailable'; return; }
+  }
   let active = true, raf = 0, vfc = 0, prior = 0, due=0, stamp = -1, configured = false, visible = false;
   let options = initial, program, buffer, texture, bend, region, sizeUniform;
-  const MAX = 12000, data = new Float32Array(MAX * 6);
+  const MAX = 12000;
+  let data;
   const vs = `#version 300 es
     precision highp float;
     layout(location=0) in vec4 shape;
@@ -89,6 +96,7 @@ export function rainGlass(video, stats, initial) {
     gl.deleteShader(s);
   }
   function init() {
+    data ??= new Float32Array(MAX * 6);
     program = gl.createProgram();
     shader(gl.VERTEX_SHADER,vs);
     shader(gl.FRAGMENT_SHADER,fs);
@@ -221,7 +229,7 @@ export function rainGlass(video, stats, initial) {
     }
   }
   function schedule() {
-    if (!active || gl.isContextLost() || !options.rain || !options.amount || document.hidden || video.paused || vfc || raf) return;
+    if (!active || !gl || gl.isContextLost() || !options.rain || !options.amount || document.hidden || video.paused || vfc || raf) return;
     if (video.requestVideoFrameCallback) vfc=video.requestVideoFrameCallback(render);
     else raf=requestAnimationFrame(render);
   }
@@ -229,12 +237,14 @@ export function rainGlass(video, stats, initial) {
     vfc=raf=0;
     if (!active || gl.isContextLost() || !options.rain || !options.amount || document.hidden) return;
     const t = meta?.mediaTime ?? video.currentTime;
-    if (video.readyState<2 || t===stamp || (options.fps<60 && time<due-2)) {
+    // Even a 60 FPS effect may receive 120+ callbacks per second. Keep the
+    // deadline tied to the effect clock, independently of video playback.
+    if (video.readyState<2 || t===stamp || time<due-2) {
       schedule(); return;
     }
     const dt=Math.min(0.06,Math.max(0.001,(time-prior)/1000 || 1/60));
     const interval=1000/options.fps;
-    due=(Math.abs(time-due)>interval ? time : due)+interval;
+    due=(!due || time-due>=interval ? time : due)+interval;
     prior=time; stamp=t;
     try {
       if (!configured) {
@@ -278,10 +288,19 @@ export function rainGlass(video, stats, initial) {
   }
   function update(next) {
     if (!active) return;
+    if (due && next.fps!==options.fps) due=prior+1000/next.fps;
     options=next;
     if (!options.rain || !options.amount) {
       cancel(); canvas.hidden=true; visible=false; stats.effect='off'; stats.drops=0;
-    } else if (!gl.isContextLost()) {
+    } else {
+      if (!gl) {
+        try {
+          gl = context();
+          if (!gl) throw Error('WebGL unavailable');
+          init();
+        } catch { stats.effect='unavailable'; dispose(); return; }
+      }
+      if (gl.isContextLost()) return;
       stats.effect='webgl2';
       if (!visible) stamp=-1;
       schedule();
@@ -300,10 +319,10 @@ export function rainGlass(video, stats, initial) {
     if (texture) gl.deleteTexture(texture);
     if (buffer) gl.deleteBuffer(buffer);
     if (program) gl.deleteProgram(program);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   }
   try {
-    init();
+    if (gl) init();
     canvas.hidden=true;
     video.after(canvas);
     video.addEventListener('playing',schedule);
