@@ -5251,12 +5251,27 @@ test('heatmap transfers saved cursors to a late window and rejects replays after
     }));
   });
   await waitSavedHeat(b,5270);
+  // Simulate a delayed channel. The writer lock can be available before the
+  // snapshot requested by the incoming window has been delivered.
+  await b.context().addInitScript(()=>{
+    const proto=BroadcastChannel.prototype;
+    const descriptor=Object.getOwnPropertyDescriptor(proto,'onmessage');
+    Object.defineProperty(proto,'onmessage',{...descriptor,set(fn){
+      descriptor.set.call(this,event=>{
+        if (this.name.includes(':heat:') && event.data?.type==='saved') {
+          window.delayedHandoff=true;
+          setTimeout(()=>fn(event),220);
+        } else fn(event);
+      });
+    }});
+  });
   const c=await open('index');
   await heatWait(c,5270);
   await b.close();
   await heatReport(c,'private-start',150,30);
   await heatReport(c,'private-start',180,30);
   await waitSavedHeat(c,5300);
+  assert.ok(await c.evaluate(()=>window.delayedHandoff));
   assert.deepEqual(Object.values(await heatDays(c)),[[5300,513]]);
   assert.doesNotMatch(await c.evaluate(()=>JSON.stringify([localStorage,sessionStorage,sent])),/private-/);
 });

@@ -731,7 +731,7 @@ function mountTokenCalendar(){
     if(e.key===key || e.key===null)sync();
     if(e.key===history && prefs.enabled && !dirty){days=readDays();render();}
   });
-  listen(win,'pagehide',()=>save());
+  listen(win,'pagehide',()=>save(true));
   listen(doc,'visibilitychange',()=>{if(doc.hidden)save();else refresh();});
 
   // Codex reports a thread-wide cumulative total. Never book earlier history
@@ -787,8 +787,10 @@ function mountTokenCalendar(){
         !count(total) || (day!=null && !validDay(day)))continue;
       if((cursors.get(id)?.total??-1)<total)remember(id,total,day);
     }
-    pending=pending.filter(({owner,total})=>
-      (cursors.get(owner)?.total??(inFilter(retired,owner)?Infinity:-1))<total);
+    // Replaying an evicted owner's first report sets a baseline; later
+    // increments for it must survive a delayed full checkpoint.
+    pending=pending.filter(({owner,total})=>(cursors.get(owner)?.total??-1)<total);
+    return !!filters;
   }
   // Only one window writes. Mirrors retain the same in-memory high-water
   // marks so the next writer can take over when a window closes. No thread
@@ -806,12 +808,21 @@ function mountTokenCalendar(){
     const {signal}=lease;
     win.addEventListener('message',report,{signal});
     const name='codex-prism:heat:'+instance;
+    let received=false, awaiting=false, handoffTimer;
+    const prior=win.navigator.locks?.query?.().then(
+      locks=>locks.held.some(lock=>lock.name===name),()=>false);
     try{
       bus=new win.BroadcastChannel(name);
       bus.onmessage=({data})=>{
         if(!active() || signal.aborted || !data || data.revision!==prefs.revision)return;
         if(data.type==='join'){if(writer)save(true);return;}
-        if(data.type==='saved')return checkpoint(data);
+        if(data.type==='saved'){
+          if(checkpoint(data)){
+            received=true;
+            if(awaiting)takeOver();
+          }
+          return;
+        }
         if(typeof data.owner!=='string' || !/^[0-9a-f]{32}$/.test(data.owner) ||
            !count(data.total) || !(data.last===null || count(data.last)) || !validDay(data.day))return;
         record(data.owner,data.total,data.last,data.day);
@@ -819,16 +830,26 @@ function mountTokenCalendar(){
       bus.postMessage({type:'join',revision:prefs.revision});
     }catch{}
     function takeOver(){
-      if(signal.aborted)return;
+      if(signal.aborted || writer)return;
+      awaiting=false;
+      clearTimeout(handoffTimer);
       days=readDays();writer=true;
       for(const row of pending)record(row.owner,row.total,row.last,row.day);
       pending=[];render();
     }
     const fallback=()=>{if(location.pathname==='/index.html')takeOver();};
     if(!win.navigator.locks || !bus){fallback();return;}
-    win.navigator.locks.request(name,{signal},()=>{
+    win.navigator.locks.request(name,{signal},async()=>{
+      // Lock and broadcast deliveries use separate queues. A closing writer's
+      // snapshot can arrive *after* we acquire its lock. Keep reports queued
+      // until that snapshot arrives, with a bounded fallback for a crashed peer.
+      const hadWriter=await prior;
       if(signal.aborted)return;
-      takeOver();
+      if(hadWriter && !received && Object.keys(readDays()).length){
+        awaiting=true;
+        handoffTimer=setTimeout(takeOver,750);
+        signal.addEventListener('abort',()=>clearTimeout(handoffTimer),{once:true});
+      }else takeOver();
       return new Promise(done=>{release=done;});
     }).catch(fallback);
   }
