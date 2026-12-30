@@ -1,4 +1,4 @@
-/* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
+/* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-23 by XiGuaOhh. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for v0.4.1. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for v0.3.11. */
@@ -610,44 +610,106 @@ function mountTokenCalendar(){
   function load(name){
     try{
       const raw=win.localStorage.getItem(name);
-      if(raw && raw.length<=32768)return JSON.parse(raw);
+      if(raw===null)return null;
+      if(raw.length<=32768)return JSON.parse(raw)??undefined;
     }catch{}
-    return null;
+    // A transient read failure must not turn the next increment into an
+    // overwrite of the only copy of the calendar.
+    return undefined;
   }
   function readPrefs(){
     const x=load(key);
     return {enabled:x?.enabled===true,show:x?.show!==false,range:ranges.includes(x?.range)?x.range:'all',
-      revision:count(x?.revision)?x.revision:0};
+      revision:count(x?.revision)?x.revision:0,cleared:count(x?.cleared)?x.cleared:0};
   }
+  // Calendar cells stop at local today. The stored history must also survive
+  // moving from UTC+14 to UTC-12, where the local date can be two days earlier.
+  const validDay=day=>typeof day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10)===day;
+  let historyReady=false;
   function readDays(){
     const data=load(history), result={};
-    if(!data || typeof data!=='object')return result;
-    const oldest=dayKey(dayOffset(-364)),today=dayKey(new Date());
+    historyReady=data===null || (data!==undefined && typeof data==='object' && !Array.isArray(data));
+    if(!historyReady || !data)return result;
+    const oldest=dayKey(dayOffset(-364)),latest=dayKey(dayOffset(2));
     for(const [day,pair] of Object.entries(data)){
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<oldest||day>today||
+      if(!validDay(day)||day<oldest||day>latest||
          !Array.isArray(pair)||pair.length!==2||!pair.every(count)||!pair[0])continue;
       result[day]=pair;
     }
     return result;
   }
   let prefs=readPrefs(),days=prefs.enabled?readDays():{},box,area,root,dirty=false,saveTimer,clock;
-  const cursors=new Map();
+  const capacity=512, cursors=new Map(), changed=new Set();
+  let pending=[],rescan=false,visitedDay='';
+  // Two bits per evicted digest in each bounded, in-memory filter. An
+  // uncertain first sample is only a baseline, never an extra visit.
+  const retired=new Uint8Array(8192), visited=new Uint8Array(8192);
+  function inFilter(bits,owner,add=false){
+    if(!/^[0-9a-f]{32}$/.test(owner))return false;
+    let known=true;
+    for(const offset of [0,4]){
+      const bit=parseInt(owner.slice(offset,offset+4),16),byte=bit>>3,mask=1<<(bit&7);
+      if(add)bits[byte]|=mask;
+      if(!(bits[byte]&mask))known=false;
+    }
+    return known;
+  }
+  function remember(owner,total,day){
+    cursors.delete(owner);
+    if(cursors.size>=capacity){
+      // A batch of passive baselines should not evict an active conversation.
+      let oldest=cursors.keys().next().value;
+      for(const [id,row] of cursors)if(!row.day){oldest=id;break;}
+      inFilter(retired,oldest,true);
+      const visit=cursors.get(oldest).day;
+      if(visit && visit===dayKey(new Date())){
+        if(visitedDay!==visit){visitedDay=visit;visited.fill(0);}
+        inFilter(visited,oldest,true);
+      }
+      rescan=true;
+      cursors.delete(oldest);
+      changed.delete(oldest);
+    }
+    cursors.set(owner,{total,day});
+  }
+  function resetCursors(){
+    cursors.clear();changed.clear();pending=[];rescan=false;
+    retired.fill(0);visited.fill(0);visitedDay='';
+  }
   const warn=()=>dock?.toast(text('本机存储不可用，未能保存用量。','Local storage unavailable. Usage could not be saved.'));
   const active=()=>prefs.enabled && config.enabled && !disposed;
-  function save(){
+  function save(snapshot=false){
     clearTimeout(saveTimer);saveTimer=0;
-    if(!dirty)return;
+    if(!writer || (!dirty && !changed.size && !snapshot))return;
     const live=readPrefs();
-    if(!live.enabled || live.revision!==prefs.revision)return;
-    const cutoff=dayKey(dayOffset(-364));
-    for(const day of Object.keys(days))if(day<cutoff)delete days[day];
-    try{win.localStorage.setItem(history,JSON.stringify(days));dirty=false;}
-    catch{warn();}
+    // A peer may have paused between accepting a report and the debounce.
+    // Flush those accepted counts under the same write lock, except after
+    // an explicit erase or a storage reset.
+    if(live.cleared!==prefs.cleared || live.revision<prefs.revision ||
+        (!live.enabled && live.revision===prefs.revision))return;
+    if(dirty){
+      const cutoff=dayKey(dayOffset(-364));
+      for(const day of Object.keys(days))if(day<cutoff)delete days[day];
+      try{win.localStorage.setItem(history,JSON.stringify(days));dirty=false;}
+      catch{warn();return;}
+    }
+    // Only acknowledge reports once their aggregate is on disk. A late
+    // window requests the whole transient cursor table, others get deltas.
+    if(bus && win.crypto?.subtle && live.revision===prefs.revision){
+      const full=snapshot || rescan;
+      const keys=full?cursors.keys():changed;
+      const rows=Array.from(keys,id=>[id,cursors.get(id).total,cursors.get(id).day]);
+      bus.postMessage({type:'saved',revision:prefs.revision,rows,
+        filters:full?{retired,visited,visitedDay}:null});
+    }
+    changed.clear();rescan=false;
   }
   function change(patch,erase=false){
-    save();
+    if(!erase)save();
     const before=readPrefs(),next={...before,...patch};
     if(erase || before.enabled!==next.enabled)next.revision++;
+    if(erase)next.cleared=next.revision;
     try{
       win.localStorage.setItem(key,JSON.stringify(next));
       if(erase)win.localStorage.removeItem(history);
@@ -657,7 +719,8 @@ function mountTokenCalendar(){
   function sync(){
     const next=readPrefs();
     if(next.revision!==prefs.revision || next.enabled!==prefs.enabled){
-      clearTimeout(saveTimer);saveTimer=0;dirty=false;cursors.clear();
+      save();
+      dirty=false;resetCursors();
       days=next.enabled?readDays():{};
     }
     prefs=next;
@@ -668,7 +731,7 @@ function mountTokenCalendar(){
     if(e.key===key || e.key===null)sync();
     if(e.key===history && prefs.enabled && !dirty){days=readDays();render();}
   });
-  listen(win,'pagehide',save);
+  listen(win,'pagehide',()=>save());
   listen(doc,'visibilitychange',()=>{if(doc.hidden)save();else refresh();});
 
   // Codex reports a thread-wide cumulative total. Never book earlier history
@@ -680,21 +743,52 @@ function mountTokenCalendar(){
     }
     return count(sample?.totalTokens)?sample.totalTokens:null;
   }
-  function record(owner,total,last){
+  function record(owner,total,last,day){
     const prev=cursors.get(owner);
     if(prev && total<=prev.total)return;
-    const delta=prev ? total-prev.total : (last!=null && last<=total ? last : 0);
-    const day=dayKey(new Date());
-    cursors.delete(owner);
-    cursors.set(owner,{total,day:delta?day:prev?.day});
-    if(cursors.size>512)cursors.delete(cursors.keys().next().value);
-    if(!delta || !writer)return;
+    if(!writer){
+      // We might be between writers. A report is not an accepted cursor
+      // until the writer acknowledges it or we acquire the lock and book it.
+      if(pending.length>=capacity*2)inFilter(retired,pending.shift().owner,true);
+      pending.push({owner,total,last,day});
+      return;
+    }
+    const live=readPrefs();
+    if(!live.enabled || live.revision!==prefs.revision)return;
+    if(!historyReady){
+      days=readDays();
+      if(!historyReady)return warn();
+    }
+    const evicted=!prev && inFilter(retired,owner);
+    const delta=prev ? total-prev.total : (!evicted && last!=null && last<=total ? last : 0);
     const [used,visits]=days[day]||[0,0];
     if(!count(used+delta))return;
+    const counted=evicted && visitedDay===day && inFilter(visited,owner);
+    remember(owner,total,delta || counted ? day : prev?.day);
+    changed.add(owner);
+    if(!saveTimer)saveTimer=setTimeout(save,250);
+    if(!delta)return;
     days[day]=[used+delta,visits+Number(prev?.day!==day)];
     dirty=true;
-    if(!saveTimer)saveTimer=setTimeout(save,250);
     render();
+  }
+  function checkpoint({rows,filters}){
+    if(writer || !Array.isArray(rows) || rows.length>capacity)return;
+    if(filters && [filters.retired,filters.visited].every(bits=>bits instanceof Uint8Array && bits.length===retired.length)){
+      cursors.clear();
+      for(let i=0;i<retired.length;i++)retired[i]|=filters.retired[i];
+      visited.set(filters.visited);
+      visitedDay=validDay(filters.visitedDay)?filters.visitedDay:'';
+    }
+    for(const row of rows){
+      if(!Array.isArray(row))continue;
+      const [id,total,day]=row;
+      if(typeof id!=='string' || !/^[0-9a-f]{32}$/.test(id) ||
+        !count(total) || (day!=null && !validDay(day)))continue;
+      if((cursors.get(id)?.total??-1)<total)remember(id,total,day);
+    }
+    pending=pending.filter(({owner,total})=>
+      (cursors.get(owner)?.total??(inFilter(retired,owner)?Infinity:-1))<total);
   }
   // Only one window writes. Mirrors retain the same in-memory high-water
   // marks so the next writer can take over when a window closes. No thread
@@ -703,7 +797,7 @@ function mountTokenCalendar(){
   function disconnect(){
     save();
     lease?.abort();release?.();bus?.close();
-    lease=release=bus=null;writer=false;cursors.clear();
+    lease=release=bus=null;writer=false;resetCursors();
   }
   function connect(){
     if(!active()){if(lease)disconnect();return;}
@@ -715,22 +809,32 @@ function mountTokenCalendar(){
     try{
       bus=new win.BroadcastChannel(name);
       bus.onmessage=({data})=>{
-        if(!active() || signal.aborted || !data || data.revision!==prefs.revision ||
-           typeof data.owner!=='string' || !/^[0-9a-f]{32}$/.test(data.owner) ||
-           !count(data.total) || !(data.last===null || count(data.last)))return;
-        record(data.owner,data.total,data.last);
+        if(!active() || signal.aborted || !data || data.revision!==prefs.revision)return;
+        if(data.type==='join'){if(writer)save(true);return;}
+        if(data.type==='saved')return checkpoint(data);
+        if(typeof data.owner!=='string' || !/^[0-9a-f]{32}$/.test(data.owner) ||
+           !count(data.total) || !(data.last===null || count(data.last)) || !validDay(data.day))return;
+        record(data.owner,data.total,data.last,data.day);
       };
+      bus.postMessage({type:'join',revision:prefs.revision});
     }catch{}
-    const fallback=()=>{if(!signal.aborted)writer=location.pathname==='/index.html';};
+    function takeOver(){
+      if(signal.aborted)return;
+      days=readDays();writer=true;
+      for(const row of pending)record(row.owner,row.total,row.last,row.day);
+      pending=[];render();
+    }
+    const fallback=()=>{if(location.pathname==='/index.html')takeOver();};
     if(!win.navigator.locks || !bus){fallback();return;}
     win.navigator.locks.request(name,{signal},()=>{
       if(signal.aborted)return;
-      days=readDays();writer=true;render();
+      takeOver();
       return new Promise(done=>{release=done;});
     }).catch(fallback);
   }
   function publish(id,total,last){
-    if(!bus || !win.crypto?.subtle){if(writer)record(id,total,last);return;}
+    const day=dayKey(new Date());
+    if(!bus || !win.crypto?.subtle){if(writer)record(id,total,last,day);return;}
     const {revision}=prefs,{signal}=lease;
     serial=serial.then(async()=>{
       if(signal.aborted || revision!==prefs.revision)return;
@@ -738,8 +842,8 @@ function mountTokenCalendar(){
       const hash=await win.crypto.subtle.digest('SHA-256',bytes);
       if(signal.aborted || revision!==prefs.revision || !active())return;
       const owner=Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
-      bus.postMessage({owner,total,last,revision});
-      record(owner,total,last);
+      bus.postMessage({owner,total,last,revision,day});
+      record(owner,total,last,day);
     }).catch(()=>{});
   }
   function report(e){

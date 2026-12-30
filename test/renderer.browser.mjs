@@ -5154,3 +5154,138 @@ test('Glow usage is opt-in, correctly compares models and forgets the snapshot a
   await p.evaluate(()=>window.__codexPrismDispose());
   assert.equal(await p.evaluate(()=>typeof window.__codexPrismGlowUsage),'undefined');
 });
+
+const heatDays=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('codex-prism:heat-days-v1')));
+const waitSavedHeat=(page,n)=>page.waitForFunction(n=>
+  Object.values(JSON.parse(localStorage.getItem('codex-prism:heat-days-v1')||'{}'))
+    .reduce((sum,pair)=>sum+pair[0],0)===n,n,{timeout:6000});
+
+test('heatmap keeps adjacent dates when the local calendar goes back across New Year',async t=>{
+  const open=await taskWindows(t,heatHome),p=await open('index');
+  await p.clock.setFixedTime(new Date(2025,11,31,12));
+  await p.evaluate(()=>localStorage.setItem('codex-prism:heat-days-v1',JSON.stringify({
+    '2024-12-31':[5,1], '2025-02-29':[5,1], '2026-01-01':[120,1],
+    '2026-01-02':[15,1], '2099-01-01':[5,1],
+  })));
+  await enableHeat(p);
+  await heatWait(p,0);
+  await heatReport(p,'local',70,70);
+  await heatWait(p,70);
+  await waitSavedHeat(p,205);
+  assert.deepEqual(await heatDays(p),{'2025-12-31':[70,1],'2026-01-01':[120,1],'2026-01-02':[15,1]});
+  await p.clock.setFixedTime(new Date(2026,0,1,12));
+  await heatReport(p,'local',80,10);
+  await heatWait(p,200);
+  await waitSavedHeat(p,215);
+  assert.deepEqual((await heatDays(p))['2026-01-01'],[130,2]);
+});
+
+test('heatmap retries an unreadable calendar before merging the first new increment',async t=>{
+  const open=await taskWindows(t,heatHome),p=await open('index');
+  await p.clock.setFixedTime(new Date(2026,0,1,12));
+  await p.evaluate(()=>{
+    const key='codex-prism:heat-days-v1';
+    localStorage.setItem(key,JSON.stringify({'2026-01-01':[120,1]}));
+    const read=Storage.prototype.getItem;
+    Storage.prototype.getItem=function(k){
+      if(k===key)throw Error('Temporary read failure');
+      return read.call(this,k);
+    };
+    window.resumeReads=()=>{Storage.prototype.getItem=read;};
+  });
+  await enableHeat(p);
+  await heatWait(p,0);
+  await p.evaluate(()=>window.resumeReads());
+  await heatReport(p,'fresh',30,30);
+  await waitSavedHeat(p,150);
+  assert.deepEqual(await heatDays(p),{'2026-01-01':[150,2]});
+});
+
+test('heatmap transfers saved cursors to a late window and rejects replays after eviction',async t=>{
+  const open=await taskWindows(t,heatHome),a=await open('index');
+  await enableHeat(a);
+  await heatReport(a,'private-start',120,120);
+  await waitSavedHeat(a,120);
+  const b=await open('detached-window');
+  await heatWait(b,120);
+  await a.close();
+  await heatReport(b,'private-start',120,120);
+  await heatReport(b,'private-start',150,30);
+  await heatWait(b,150);
+  await waitSavedHeat(b,150);
+  assert.deepEqual(Object.values(await heatDays(b)),[[150,1]]);
+  // Enough new active owners to evict the oldest high-water mark.
+  await b.evaluate(()=>{
+    for(let i=0;i<512;i++)window.dispatchEvent(new MessageEvent('message',{
+      source:window,origin:location.origin,data:{
+        type:'mcp-notification',method:'thread/tokenUsage/updated',hostId:'local',
+        params:{threadId:'private-owner-'+i,tokenUsage:{total:{totalTokens:10},last:{totalTokens:10}}},
+      },
+    }));
+  });
+  await waitSavedHeat(b,5270);
+  const c=await open('index');
+  await heatWait(c,5270);
+  await b.close();
+  await heatReport(c,'private-start',150,30);
+  await heatReport(c,'private-start',180,30);
+  await waitSavedHeat(c,5300);
+  assert.deepEqual(Object.values(await heatDays(c)),[[5300,513]]);
+  assert.doesNotMatch(await c.evaluate(()=>JSON.stringify([localStorage,sessionStorage,sent])),/private-/);
+});
+
+test('heatmap retains first reports while another page holds the write lock',async t=>{
+  const {UI_INSTANCE}=await import('../src/runtime/bundle-compiler.mjs');
+  const open=await taskWindows(t,heatHome),blocker=await open('index');
+  await blocker.evaluate(name=>{
+    window.__codexPrismDispose();
+    navigator.locks.request(name,()=>new Promise(resolve=>{window.releaseHeat=resolve;}));
+  },'codex-prism:heat:'+UI_INSTANCE);
+  await blocker.waitForFunction(()=>typeof window.releaseHeat==='function');
+  const p=await open('detached-window');
+  await enableHeat(p);
+  await heatReport(p,'queued',120,120);
+  await p.waitForFunction(()=>sent.some(([name,msg])=>name.startsWith('codex-prism:heat:') && msg.total===120));
+  assert.equal(await heatDays(p),null);
+  await blocker.evaluate(()=>window.releaseHeat());
+  await heatWait(p,120);
+  await heatReport(p,'queued',150,30);
+  await waitSavedHeat(p,150);
+  assert.deepEqual(Object.values(await heatDays(p)),[[150,1]]);
+});
+
+test('heatmap flushes dirty counts on a peer pause but never restores a peer clear',async t=>{
+  const open=await taskWindows(t,heatHome),a=await open('index');
+  await enableHeat(a);
+  const b=await open('detached-window');
+  await heatWait(b,0);
+  await b.keyboard.press('Alt+Shift+p');
+  const toggle=b.getByRole('switch',{name:'记录每日 Token 用量'});
+  await heatReport(a,'pause',100,100);
+  await heatWait(b,100);
+  await a.evaluate(()=>{
+    const schedule=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===250 && fn.name==='save'?60000:ms,...args);
+  });
+  await heatReport(a,'pause',150,50);
+  await heatWait(a,150);
+  assert.deepEqual(Object.values(await heatDays(a)),[[100,1]]);
+  await toggle.click();
+  await a.locator(heatPanel).waitFor({state:'detached'});
+  assert.deepEqual(Object.values(await heatDays(a)),[[150,1]]);
+  await heatReport(a,'pause',250,100);
+  await b.close();
+  await enableHeat(a);
+  await heatWait(a,150);
+  const c=await open('detached-window');
+  await heatWait(c,150);
+  await c.keyboard.press('Alt+Shift+p');
+  await heatReport(a,'after-pause',20,20);
+  await heatWait(a,170);
+  assert.deepEqual(Object.values(await heatDays(a)),[[150,1]]);
+  await c.getByRole('button',{name:'清空记录'}).click();
+  await c.getByRole('button',{name:'确认清空'}).click();
+  await heatWait(a,0);
+  await a.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await heatDays(c),null);
+});
