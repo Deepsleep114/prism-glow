@@ -31,6 +31,11 @@ function home(t) {
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   return dir;
 }
+function mockFetch(t, handler) {
+  // Node 22.0 exposes a lazy getter until the first read. mock.method needs a value.
+  assert.equal(typeof globalThis.fetch, 'function');
+  t.mock.method(globalThis, 'fetch', handler);
+}
 const meta=(version,data)=>({tag_name:'v'+version,draft:false,prerelease:false,
   assets:[{name:ASSET,id:42,state:'uploaded',digest:digest(data),size:Buffer.byteLength(data),url:'https://invalid.example/ignore'}]});
 function fixture(t,version=next,data=raw) {
@@ -218,7 +223,7 @@ test('shutdown timeout never signals a stale PID beyond liveness checks',async t
 });
 test('loopback fetches reject redirects, sockets reject unrelated routes, Chinese launch paths round trip',async t=>{
   const seen=[];
-  t.mock.method(globalThis,'fetch',async(url,opts)=>{seen.push(opts.redirect);return new Response(null,{status:404});});
+  mockFetch(t,async(url,opts)=>{seen.push(opts.redirect);return new Response(null,{status:404});});
   await listEligiblePages(45001);
   await verifyLoopbackEndpoint(45001,'/devtools/browser/a');
   assert.deepEqual(seen,['error','error']);
@@ -230,7 +235,7 @@ test('layout diagnostics include detached windows and tolerate a closing window'
   const pages=['A','B','C'].map((id,i)=>({type:'page',id,title:'private',
     url:i?'app://-/detached-window.html':'app://-/index.html',
     webSocketDebuggerUrl:'ws://127.0.0.1:45001/devtools/page/'+id}));
-  t.mock.method(globalThis,'fetch',async()=>Response.json(pages));
+  mockFetch(t,async()=>Response.json(pages));
   t.mock.method(CdpSession.prototype,'connect',async()=>{});
   t.mock.method(CdpSession.prototype,'evaluate',async function(){
     if(this.wsUrl.endsWith('C'))throw Error('private');

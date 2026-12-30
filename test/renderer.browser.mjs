@@ -12,7 +12,7 @@
 /* Codex Prism · GPL-3.0-only · desktop renderer regressions.
  * Run with npm run test:renderer. Only this optional suite uses playwright-core.
  * It creates an isolated browser context, never connects to a Codex session. */
-import { test, before, after } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -34,9 +34,10 @@ const launch = process.env.PRISM_BROWSER_PATH
 // The 60 fps video test needs hardware compositing on Linux. With software
 // rendering the player can legitimately skip its high-rate presentation path.
 if (process.platform === 'linux' && process.env.DISPLAY) launch.args = ['--enable-gpu', '--use-angle=gl'];
-let browser;
-before(async () => { browser = await chromium.launch({ ...launch, headless:true }); });
-after(async () => { await browser?.close(); });
+// Node 22.0 can run tests before an async file-level before hook resolves.
+// Await launch before registering any test so a startup error is reported once.
+const browser = await chromium.launch({ ...launch, headless:true });
+after(() => browser.close());
 
 // The windows app paints a sibling behind main and two inset pseudo-elements
 // on a wrapper outside the footer. A simple <main> fixture misses all three.
