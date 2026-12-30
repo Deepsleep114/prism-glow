@@ -1,0 +1,791 @@
+{
+  "synthetic": true,
+  "note": "只用于离线测试。A、B 为虚构账号。时间均为东八区，重置时刻为 Unix 秒。边界用例相互独立，按主号最后一个正常采样点初始化。",
+  "samples": [
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T18:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 2,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 83,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 98,
+        "7d": 17
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T18:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 4,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 83,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 96,
+        "7d": 17
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T18:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 6,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 84,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 94,
+        "7d": 16
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T18:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 8,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 84,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 92,
+        "7d": 16
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T19:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 11,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 85,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 89,
+        "7d": 15
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T19:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 12,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 85,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 88,
+        "7d": 15
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T19:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 18,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 86,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 82,
+        "7d": 14
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T19:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 19,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 87,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 81,
+        "7d": 13
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T20:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 24,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 88,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 76,
+        "7d": 12
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T20:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 25,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 88,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 75,
+        "7d": 12
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T20:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 29,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 89,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 71,
+        "7d": 11
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T20:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 35,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 91,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 65,
+        "7d": 9
+      }
+    },
+    {
+      "profile": "A",
+      "sampledAt": "2026-12-30T21:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 38,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 62,
+        "7d": 8
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T18:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 12,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 14,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 88,
+        "7d": 86
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T18:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 19,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 17,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 81,
+        "7d": 83
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T18:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 26,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 18,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 74,
+        "7d": 82
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T18:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 28,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 19,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 72,
+        "7d": 81
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T19:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 37,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 20,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 63,
+        "7d": 80
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T19:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 37,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 21,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 63,
+        "7d": 79
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T19:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 42,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 22,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 58,
+        "7d": 78
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T19:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 54,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 23,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 46,
+        "7d": 77
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T20:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 56,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 25,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 44,
+        "7d": 75
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T20:15:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 59,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 26,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 41,
+        "7d": 74
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T20:30:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 61,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 27,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 39,
+        "7d": 73
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T20:45:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 63,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 28,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 37,
+        "7d": 72
+      }
+    },
+    {
+      "profile": "B",
+      "sampledAt": "2026-12-30T21:00:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 64,
+            "windowDurationMins": 300,
+            "resetsAt": 1798638000
+          },
+          "secondary": {
+            "usedPercent": 29,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798959600
+          }
+        }
+      },
+      "expectedRemaining": {
+        "5h": 36,
+        "7d": 71
+      }
+    }
+  ],
+  "edgeCases": [
+    {
+      "name": "多组任选，兼容视图不要重复计入",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 38,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        },
+        "rateLimitsByLimitId": {
+          "codex": {
+            "limitId": "codex",
+            "primary": {
+              "usedPercent": 38,
+              "windowDurationMins": 300,
+              "resetsAt": 1798641000
+            },
+            "secondary": {
+              "usedPercent": 92,
+              "windowDurationMins": 10080,
+              "resetsAt": 1798765200
+            }
+          },
+          "example-extra": {
+            "limitId": "example-extra",
+            "primary": {
+              "usedPercent": 10,
+              "windowDurationMins": 60,
+              "resetsAt": 1798638300
+            }
+          }
+        }
+      },
+      "expect": "主组 62% 和 8%，另一组 1 小时剩 90%，各自展示。"
+    },
+    {
+      "name": "两个窗口顺序互换",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          },
+          "secondary": {
+            "usedPercent": 38,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          }
+        }
+      },
+      "expect": "按实际周期归类。5 小时 62%，7 天 8%。"
+    },
+    {
+      "name": "只有一个周窗口",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          },
+          "secondary": null
+        }
+      },
+      "expect": "只显示 7 天 8%。不补第二个数。"
+    },
+    {
+      "name": "真实耗尽",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 100,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expect": "5 小时剩 0%，周剩 8%。"
+    },
+    {
+      "name": "空窗口",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": null,
+          "secondary": null
+        }
+      },
+      "expect": "缺失显示破折号，不显示耗尽或已恢复。"
+    },
+    {
+      "name": "周期和重置时间未知",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 55,
+            "windowDurationMins": null,
+            "resetsAt": null
+          },
+          "secondary": null
+        }
+      },
+      "expect": "剩余 45%，周期与重置时间未知，不能假设是 5 小时。"
+    },
+    {
+      "name": "主号最新读数后仅收到短周期通知",
+      "profile": "A",
+      "notification": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 42,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          }
+        }
+      },
+      "expect": "短周期更新为 58%。同账户同组已有周读数不因省略而清零；不确定时重新查询。B 不受影响。"
+    },
+    {
+      "name": "短周期已重置",
+      "profile": "A",
+      "sampledAt": "2026-12-30T22:31:00+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 1,
+            "windowDurationMins": 300,
+            "resetsAt": 1798659000
+          },
+          "secondary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        }
+      },
+      "expect": "开始新的短周期段，不能把 62% 到 99% 的跳变当作负消耗。周额度保留自身时间轴。"
+    },
+    {
+      "name": "时间已到但服务端未确认恢复",
+      "profile": "A",
+      "sampledAt": "2026-12-30T22:30:01+08:00",
+      "response": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 100,
+            "windowDurationMins": 300,
+            "resetsAt": 1798641000
+          },
+          "secondary": {
+            "usedPercent": 92,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798765200
+          }
+        },
+        "ordinaryUsageAllowed": false
+      },
+      "expect": "显示等待刷新或当前不可用，不提前显示恢复。"
+    },
+    {
+      "name": "断线",
+      "profile": "A",
+      "localState": "offline",
+      "expect": "无新快照。标记旧值过期或显示破折号，断开趋势线，暂停预测。"
+    }
+  ]
+}

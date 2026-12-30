@@ -16,6 +16,10 @@ Prism Glow is now **Wallpaper Codex Engine**. Your settings, wallpaper library a
 
 *Standalone preview with sample model names and token counts.*
 
+### Optional quota island for Windows
+
+[Build the Windows preview](docs/quota-island.zh-CN.md) to add the latest daily token count beside the WCE triangle. Click it to check remaining limits and reset times. You can also use a draggable desktop window. Both panels use Token Monitor's native Windows 11 background. Optional chromatic refraction samples pixels under the visible panel locally. Refraction, a second profile and saved history all start off. The companion is separate from the v0.1.1 installer.
+
 ## Install
 
 Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://nodejs.org/). The Codex CLI alone won’t work. Built-in wallpapers, local media and usage reports work without Wallpaper Engine.

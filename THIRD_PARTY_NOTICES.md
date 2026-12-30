@@ -1,5 +1,20 @@
 # Third-Party Open Source Notices & Upstream Credits
 
+## WCE Quota Island local preview — modified 2026-12-31
+
+The optional Windows companion uses Qyin Liquid Glass v3.0.0 by Qyin24.
+The license for the unchanged Web components is in
+[`src/quota/glass/LICENSE-MIT`](src/quota/glass/LICENSE-MIT).
+The integrated project is GPL-3.0-only.
+
+The native floating window uses the Windows 11 Edge Dock background from
+[Token Monitor](https://github.com/Javis603/token-monitor/tree/51d3fec9c661920daf93d5b55c5f74c4c3d74bc4/src/windows-dock).
+Copyright (c) 2026 Javis. The unmodified `DockBackdrop.cs` and `NativeCurve.cs`
+are distributed with their [MIT license](src/quota/windows/token-monitor/LICENSE)
+and compiled locally as `TokenMonitor.DockBackdrop.exe`. The WPF controller,
+quota presentation and optional refractive edges are separate WCE code.
+
+
 > **Non-Affiliation & Trademark Disclaimer**
 >
 > **Codex Prism is an independent, unofficial open-source port and is not affiliated with or endorsed by OpenAI LLC or RMvdesi.**

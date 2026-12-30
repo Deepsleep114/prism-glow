@@ -1,3 +1,15 @@
+WCE Quota Island local preview | Modification notice | 2026-12-31
+Modified for the Codex quota-island project under GPL-3.0-only.
+Added a standalone Windows companion, bounded local account reader, opt-in
+history, new shadow-root panel and regression tests. The CDP session adds
+one dedicated quota world in an eligible Codex top frame. No change to WCE
+installation, original UI versions, update channel or task lifecycle.
+Qyin Liquid Glass 3.0.0 web components by Qyin24 are used under MIT.
+The Windows 11 backdrop uses Token Monitor's DockBackdrop and NativeCurve
+by Javis (c) 2026 under MIT. See src/quota/windows/token-monitor/LICENSE.
+The optional local refraction renderer is separate from those components.
+Local preview only. No endorsement by OpenAI, Qyin24 or upstream authors.
+
 Wallpaper Codex Engine development changes after 0.1.1, 2026-12-30
 Modified by Deepsleep114 under GPL-3.0-only.
 Added on-demand window checks, clearer debugging guidance and CI. Updated

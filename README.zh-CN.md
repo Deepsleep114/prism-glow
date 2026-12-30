@@ -16,6 +16,10 @@ Prism Glow 已更名为 **Wallpaper Codex Engine**，沿用原设置、壁纸图
 
 *图为独立预览页。模型名称和数值都是演示样例。*
 
+### 可选的 Codex 额度岛
+
+[构建与使用 Windows 试用版](docs/quota-island.zh-CN.md)。WCE 三角按钮左侧显示最近一个官方统计日的 Token 用量，点击查看剩余额度和重置时间。也可改用能拖动的独立桌面悬浮窗。两种面板都使用 Token Monitor 的 Windows 11 原生背景。可选彩边折射需在本机采样可见面板下方的像素。折射、副号与历史保存默认关闭。这个试用版独立于 v0.1.1 安装包。
+
 ## 开始使用
 
 需要 **Windows 版 Codex 桌面应用** 和 [Node.js 22 或更高版本](https://nodejs.org/)。只装命令行工具无法使用。即使没有安装 Wallpaper Engine，也能用内置壁纸、本地图片和视频，还能看用量统计。
