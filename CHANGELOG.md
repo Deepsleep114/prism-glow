@@ -2,6 +2,12 @@
 
 ## 开发中 / Unreleased
 
+- **智能节能**　首次使用和重置界面时默认关闭全部五项。升级保留用户选择，壁纸失焦暂停和最小化休眠仍可单独设置。
+- **宽屏壁纸**　放大窗口时用已解码的视频帧填充两侧，即使视频已暂停。退出宽屏或切换壁纸时取消待执行的绘制。
+- **字符涟漪**　窗口尺寸微调时复用行列数未变的波场，避免重复设置画布尺寸。
+
+The five Smart power saving switches now default to off. Saved preferences are preserved. Wide windows use the current decoded video frame for the blurred margins, including while paused. Small resizes reuse the ripple simulation when the grid dimensions stay the same.
+
 - **窗口检查**　在「系统 → 窗口兼容性」中按需检查当前窗口。命令行区分主窗口与分离窗口，分别提示加载中、缺少界面元素、布局异常或窗口关闭。
 - **使用提示**　关闭美化后提示本机调试端口仍然开放。窄面板中的项目链接保持单行。
 - **Windows 快捷方式**　使用 Unicode 读写路径、启动参数和图标，保护同名但无法识别的文件。独立图标修复工具沿用相同逻辑。

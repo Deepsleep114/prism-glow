@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 // SPDX-License-Identifier: GPL-3.0-only
 import { test, after } from 'node:test';
@@ -37,6 +38,80 @@ async function panel(t, item) {
   assert.equal(await page.evaluate('(' + controls.toString() + ')(' + JSON.stringify(initial) + ',' + JSON.stringify(cards) + ')'), true);
   return page;
 }
+
+test('first wide layout paints the paused Workshop frame without resuming or waiting for another frame', async t => {
+  const page = await panel(t, { kind: 'video' });
+  await page.evaluate(async source => {
+    const start = Function('return (' + source + ')')();
+    const {revision} = window.__codexPrismEnginePanel.read(-1, '');
+    const url = URL.createObjectURL(await (await fetch('/sample.mp4')).blob());
+    if (!start(revision, 'video/mp4', false, url)) throw Error('mount');
+  }, movie.toString());
+  await page.waitForFunction(() => document.querySelector('video.we-gallery-video')?.currentTime > .1);
+  const pausedAt = await page.evaluate(() => {
+    document.querySelector('img.cp-wp-media').__cpPresentationPaused = true;
+    window.__codexPrismEngineMedia.tick(false);
+    const v = document.querySelector('video');
+    if (!v.paused || v.readyState < 2) throw Error('missing paused frame');
+    // A paused player need not present another frame.
+    window.playCalls = 0;
+    v.addEventListener('play', () => window.playCalls++);
+    v.requestVideoFrameCallback = () => { window.waitedForVideo = true; return 1; };
+    return v.currentTime;
+  });
+  const canvas = page.locator('.we-video-backdrop');
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await canvas.count(), 0);
+    await page.setViewportSize({width: 1600, height: 540});
+    await canvas.waitFor({state: 'attached'});
+    const sample = await canvas.evaluate(c => {
+      const v = document.querySelector('video');
+      const alpha = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3];
+      return [alpha, v.paused, v.currentTime, document.querySelectorAll('video').length,
+        window.playCalls, !!window.waitedForVideo, getComputedStyle(v).objectFit];
+    });
+    assert.deepEqual(sample, [255, true, pausedAt, 1, 0, false, 'contain']);
+    if (!i) {
+      await page.setViewportSize({width: 1280, height: 720});
+      await canvas.waitFor({state: 'detached'});
+    }
+  }
+  await page.evaluate(() => window.__codexPrismEngineMedia.clean());
+  assert.equal(await page.locator('video,.we-video-backdrop').count(), 0);
+});
+
+test('a pending wallpaper frame is cancelled on leaving wide mode and on disposal', async t => {
+  const page = await panel(t, { kind: 'video' });
+  await page.evaluate(source => {
+    const {revision} = window.__codexPrismEnginePanel.read(-1, '');
+    const create = document.createElement.bind(document);
+    window.callbacks = new Map();
+    let next = 0;
+    document.createElement = (name, ...args) => {
+      const el = create(name, ...args);
+      if (name === 'video') {
+        Object.defineProperties(el, {videoWidth:{value:1920}, videoHeight:{value:1080}});
+        el.requestVideoFrameCallback = fn => { callbacks.set(++next, fn); return next; };
+        el.cancelVideoFrameCallback = id => callbacks.delete(id);
+        window.player = el;
+      }
+      return el;
+    };
+    Function('return (' + source + ')')()(revision);
+    // Simulate a buffering player after it has supplied its dimensions.
+    player.onloadeddata();
+  }, movie.toString());
+  const canvas = page.locator('.we-video-backdrop');
+  for (let i = 0; i < 2; i++) {
+    await page.setViewportSize({width: 1600, height: 540});
+    await canvas.waitFor({state: 'attached'});
+    assert.equal(await page.evaluate(() => callbacks.size), 1);
+    if (!i) await page.setViewportSize({width: 1152, height: 648});
+    else await page.evaluate(() => window.__codexPrismEngineMedia.clean());
+    await canvas.waitFor({state: 'detached'});
+    assert.equal(await page.evaluate(() => callbacks.size), 0);
+  }
+});
 
 for (const direct of [false, true]) {
   test('Rain follows changes before mount and decoding over ' + (direct ? 'a direct URL' : 'chunks'), async t => {

@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-23 by XiGuaOhh. */
 /* Codex Prism · GPL-3.0-only · 2026-12-14 */
@@ -109,7 +110,8 @@ test('the built-in video persists outside the import limit and only accepts trus
   const keys=[SPECTRUM.file,library[0].file,'@unknown'];
   updateConfigPatch({wallpaper:{...patch,enabled:true,library,recent:keys,favorites:keys}},home);
   const cfg=readConfig(home);
-  assert.equal(activeMediaKey(cfg,home),SPECTRUM.file);
+  assert.equal(activeMediaKey(cfg,home),SPECTRUM.file+':single');
+  assert.equal(activeMediaKey({...cfg,smartVideo:true},home),SPECTRUM.file);
   assert.equal(cfg.wallpaper.kind,'video');
   assert.deepEqual(cfg.wallpaper.library,library);
   assert.deepEqual(cfg.wallpaper.favorites,keys.slice(0,2));
@@ -244,14 +246,16 @@ test('each rendering and feedback setting survives an independent restart',t=>{
   const home=isolated(t);
   const keys=['adaptiveFps','longChat','deepSleep','highRefresh','freezeOnScroll','blurSaver','inputPriority','onDemand','smartVideo','nativeExport','taskFlow','taskIsland','petWorkbench'];
   updateConfigPatch({accent:'amber',mascot:{species:'dragon'},reduceCodexMotion:true},home);
+  const optIn=new Set(['freezeOnScroll','blurSaver','inputPriority','onDemand','smartVideo']);
   for (const key of keys) {
-    assert.equal(readConfig(home)[key],true);
-    updateConfigPatch({[key]:false},home);
+    const initial=!optIn.has(key);
+    assert.equal(readConfig(home)[key],initial);
+    updateConfigPatch({[key]:!initial},home);
     const cfg=readConfig(home);
     assert.equal(cfg.accent,'amber');assert.equal(cfg.mascot.species,'dragon');
     assert.equal(cfg.reduceCodexMotion,true);
-    for(const name of keys)assert.equal(cfg[name],name!==key);
-    updateConfigPatch({[key]:true},home);
+    for(const name of keys)assert.equal(cfg[name],name===key ? !initial : !optIn.has(name));
+    updateConfigPatch({[key]:initial},home);
   }
 });
 

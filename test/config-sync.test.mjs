@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,6 +40,24 @@ async function fixture(t) {
   const pick=()=>({type:'patchConfig',patch:{wallpaper:{file:fileName,enabled:true,scene:''}}});
   return {sync,receive,state,pick,a,b,home,target,fileName};
 }
+
+test('Smart power saving starts off, preserves existing choices and resets in both windows',async t=>{
+  const {sync,state,a,b,fileName}=await fixture(t);
+  const keys=['onDemand','smartVideo','freezeOnScroll','blurSaver','inputPriority'];
+  const values=cfg=>keys.map(key=>cfg[key]);
+  assert.deepEqual(values(state()),keys.map(()=>false));
+  const optIn=Object.fromEntries(keys.map(key=>[key,true]));
+  await sync.save(a,{type:'patchConfig',patch:optIn});
+  await sync.save(b,{type:'patchConfig',patch:{accent:'amber'}});
+  assert.deepEqual(values(state()),keys.map(()=>true));
+  await sync.save(b,{type:'resetConfig'});
+  for(const cfg of [state(),a.events.at(-1).cfg,b.events.at(-1).cfg]){
+    assert.deepEqual(values(cfg),keys.map(()=>false));
+    assert.equal(cfg.wallpaper.pauseOnBlur,true);
+    assert.equal(cfg.wallpaper.library[0].file,fileName);
+    assert.equal(cfg.deepSleep,true);
+  }
+});
 
 test('failed patch, reset and delete report the matching request and restore the saved state',async t=>{
   const {sync,state,a,b,home,fileName,target}=await fixture(t);

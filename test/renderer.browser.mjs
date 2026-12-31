@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-27 by XiGuaOhh. */
@@ -1587,6 +1588,42 @@ const rippleHome=html.replaceAll('data-thread-scroll-footer','data-home-footer')
   .replace('data-composer-placement="thread"','data-composer-placement="home"')
   .replace('data-app-shell-left-panel-appearance','data-app-shell-left-panel-appearance data-sidebar-navigation-root');
 
+test('ripple resizes within one grid keep wave buffers and only update the changed canvas dimension', async t => {
+  const page=await fixture(t,{ripple:'home',ambientGlow:false},rippleHome);
+  page.setDefaultTimeout(5000);
+  const host=page.locator('#root main[data-app-shell-main-surface]');
+  const size=async (w,h)=>{
+    await host.evaluate((el,[w,h])=>{el.style.flex='none';el.style.width=w+'px';el.style.height=h+'px';},[w,h]);
+    await page.waitForFunction(([w,h])=>{
+      const cv=document.querySelector('.cp-runes');
+      return cv?.width===w && cv.height===h;
+    },[w,h]);
+  };
+  // 701..707 by 751..765 is 101 by 51 cells.
+  await size(701,751);
+  await page.evaluate(()=>{
+    const cv=document.querySelector('.cp-runes');
+    window.probe={width:0,height:0,buffers:0};
+    for(const dimension of ['width','height']){
+      const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,dimension);
+      Object.defineProperty(cv,dimension,{...prop,set(value){probe[dimension]++;prop.set.call(this,value);}});
+    }
+    window.Float32Array=new Proxy(Float32Array,{construct(base,args){
+      if(args[0]===101*51 || args[0]===102*51)probe.buffers++;
+      return Reflect.construct(base,args);
+    }});
+  });
+  await size(705,751);
+  assert.deepEqual(await page.evaluate(()=>probe),{width:1,height:0,buffers:0});
+  await size(705,758);
+  assert.deepEqual(await page.evaluate(()=>probe),{width:1,height:1,buffers:0});
+  await size(708,758);
+  const changed=await page.evaluate(()=>probe);
+  assert.equal(changed.width,2);
+  assert.equal(changed.height,1);
+  assert.ok(changed.buffers>0,'a new column should allocate the new wave field');
+});
+
 async function homeRipples(t){
   const page=await fixture(t,{ripple:'home',motionLevel:'ultra',inputPriority:true,adaptiveFps:true,
     onDemand:true,blurSaver:true,deepSleep:false,ambientGlow:true},rippleHome);
@@ -2788,11 +2825,13 @@ test('the dock persists each motion switch and previews stay local',async t=>{
     ['adaptiveFps','highRefresh','longChat','deepSleep','taskFlow','taskIsland','petWorkbench','blurSaver','inputPriority','onDemand','smartVideo','freezeOnScroll'].sort());
   for(const key of await controls.evaluateAll(list=>list.map(b=>b.dataset.setting))){
     const control=page.locator('[data-setting="'+key+'"]');
-    await control.click({timeout:2000});
-    assert.equal(await control.getAttribute('aria-checked'),'false');
-    assert.deepEqual(await page.evaluate(()=>window.requests.at(-1)),{type:'patchConfig',patch:{[key]:false}});
-    await control.click({timeout:2000});
-    assert.equal(await control.getAttribute('aria-checked'),'true');
+    const initial=!['onDemand','smartVideo','freezeOnScroll','blurSaver','inputPriority'].includes(key);
+    assert.equal(await control.getAttribute('aria-checked'),String(initial),key);
+    for(const value of [!initial,initial]){
+      await control.click({timeout:2000});
+      assert.equal(await control.getAttribute('aria-checked'),String(value),key);
+      assert.deepEqual(await page.evaluate(()=>window.requests.at(-1)),{type:'patchConfig',patch:{[key]:value}});
+    }
   }
   await page.locator('[data-activity=testing]').click();
   await page.waitForSelector('#codex-prism-task-island[data-phase=testing]',{timeout:1800});
@@ -2985,7 +3024,7 @@ test('an overdue scroll timer waits for actual frames, accepts fresh input and c
 });
 
 test('navigation scroll freezes only the wallpaper, without disturbing the editor',async t=>{
-  const {page,video,update}=await playingPaper(t);
+  const {page,video,update}=await playingPaper(t,{freezeOnScroll:true});
   const nav=page.locator('aside');
   await nav.evaluate(n=>n.setAttribute('data-app-action-sidebar-scroll',''));
   const scroll=()=>nav.dispatchEvent('scroll');
@@ -3304,6 +3343,22 @@ async function playingPaper(t,overrides={}) {
   return {page,video,scroll,update};
 }
 
+test('default Smart power saving leaves video playing through scroll, typing and focus changes',async t=>{
+  // playingPaper turns off the separate Gallery pause-on-blur option.
+  const {page,video,scroll}=await playingPaper(t);
+  await video.evaluate(v=>{window.pauses=0;v.addEventListener('pause',()=>window.pauses++);});
+  await scroll();
+  const editor=page.locator('.ProseMirror');
+  await editor.focus();
+  await editor.dispatchEvent('compositionstart');
+  await editor.dispatchEvent('compositionend');
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>false});
+    window.dispatchEvent(new Event('blur'));
+  });
+  assert.deepEqual(await video.evaluate(v=>[v.paused,window.pauses]),[false,0]);
+});
+
 test('zero blur releases the wallpaper filter without replacing the playing video',async t=>{
   const {video,update}=await playingPaper(t,{smartVideo:false});
   const original=await video.elementHandle();
@@ -3317,7 +3372,7 @@ test('zero blur releases the wallpaper filter without replacing the playing vide
 });
 
 test('scroll freeze holds the current frame and resumes the same video even with lightweight optics',async t=>{
-  const {page,video,scroll,update}=await playingPaper(t,{performanceMode:true});
+  const {page,video,scroll,update}=await playingPaper(t,{performanceMode:true,freezeOnScroll:true});
   const src=await video.evaluate(v=>v.src);
   await page.locator('.ProseMirror').dispatchEvent('scroll');
   assert.equal(await video.evaluate(v=>v.paused),false);
@@ -3332,7 +3387,7 @@ test('scroll freeze holds the current frame and resumes the same video even with
 });
 
 test('blur saver keeps the last visible frame and never overrides a manual pause or an active scroll',async t=>{
-  const {page,video,scroll,update}=await playingPaper(t);
+  const {page,video,scroll,update}=await playingPaper(t,{blurSaver:true,freezeOnScroll:true});
   const focus=value=>page.evaluate(focused=>{
     Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>focused});
     window.dispatchEvent(new Event(focused?'focus':'blur'));
@@ -3356,7 +3411,7 @@ test('blur saver keeps the last visible frame and never overrides a manual pause
 });
 
 test('input priority protects IME composition, keeps the caret line and releases on cancel or opt-out',async t=>{
-  const {page,video,update}=await playingPaper(t,{freezeOnScroll:false});
+  const {page,video,update}=await playingPaper(t,{freezeOnScroll:false,inputPriority:true});
   const editor=page.locator('.ProseMirror');
   const paused=()=>video.evaluate(v=>v.paused);
   await editor.focus();
@@ -3379,7 +3434,7 @@ test('input priority protects IME composition, keeps the caret line and releases
 });
 
 test('on demand holds idle pet frames without removing the scene, wakes for work and respects opt-out',async t=>{
-  const page=await fixture(t,{...workSettings,smartVideo:false});
+  const page=await fixture(t,{...workSettings,onDemand:true,smartVideo:false});
   const stage=page.locator('#codex-prism-mascot-host');
   const rest=()=>page.waitForSelector('#codex-prism-mascot-host[data-cp-resting]',{state:'attached',timeout:7800});
   await stage.evaluate(s=>window.petReference=s);
@@ -3398,7 +3453,7 @@ test('on demand holds idle pet frames without removing the scene, wakes for work
 });
 
 test('smart Spectrum really switches decode cadence on one timeline and keeps normal speed',async t=>{
-  const {page,video,update}=await playingPaper(t,{onDemand:false});
+  const {page,video,update}=await playingPaper(t,{onDemand:false,smartVideo:true});
   const src=await video.evaluate(v=>{window.seeks=0; v.addEventListener('seeking',()=>window.seeks++); return v.src;});
   const sample=()=>video.evaluate(async v=>{
     const start=v.currentTime, q=v.getVideoPlaybackQuality();
@@ -3521,7 +3576,7 @@ for(const [condition,fps] of [
   ['caps presentation for steady 60 fps input',60],
   ['keeps native playback when delivery drops to 20 fps',20],
 ])test('a high-rate local import '+condition,async t=>{
-  const settings=normalizeConfig({mascot:{enabled:false},onDemand:false,
+  const settings=normalizeConfig({mascot:{enabled:false},onDemand:false,smartVideo:true,
     wallpaper:{enabled:true,file:'local.mp4',name:'local.mp4',mime:'video/mp4'}});
   const page=await fixture(t,settings);
   // Reuse the known 60 fps fixture as an ordinary import, with no companion rendition.
@@ -3570,9 +3625,9 @@ for(const [condition,fps] of [
 });
 
 test('30 fps imports stay on the original presentation surface',async t=>{
-  const cfg=normalizeConfig({onDemand:false,mascot:{enabled:false},wallpaper:{enabled:true,file:'already-30.mp4',mime:'video/mp4'}});
+  const cfg=normalizeConfig({onDemand:false,smartVideo:true,mascot:{enabled:false},wallpaper:{enabled:true,file:'already-30.mp4',mime:'video/mp4'}});
   const page=await fixture(t,cfg);
-  await transferWallpaper({evaluate:expression=>page.evaluate(expression)},normalizeConfig({wallpaper:{...SPECTRUM,enabled:true}}));
+  await transferWallpaper({evaluate:expression=>page.evaluate(expression)},normalizeConfig({smartVideo:true,wallpaper:{...SPECTRUM,enabled:true}}));
   await page.evaluate(settings=>{
     window.__codexPrismIncomingMedia=window.__codexPrismIncomingMedia.low;
     window.__codexPrismApplyHostState(settings,true);

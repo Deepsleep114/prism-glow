@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /**
  * Codex Prism — Single-source Configuration Schema & Sanitization
@@ -58,12 +59,12 @@ export function createDefaultConfig() {
     smoothCaret: true,
     performanceMode: false,
     adaptiveFps: true,
-    freezeOnScroll: true,
+    freezeOnScroll: false,
     longChat: true,
-    blurSaver: true,
-    inputPriority: true,
-    onDemand: true,
-    smartVideo: true,
+    blurSaver: false,
+    inputPriority: false,
+    onDemand: false,
+    smartVideo: false,
     nativeExport: true,
     dotBackground: true,
     contextCapsule: true,

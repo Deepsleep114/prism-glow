@@ -70,6 +70,12 @@ Try **Gallery → Aurora** and turn on **Pointer light**. Move your pointer acro
 - If the light is missing, enable Windows animations, set **Look → Intensity** above zero, select **Smooth** or **Ultra** in **Motion**, and turn off **Lightweight Prism**.
 - Import up to 16 local items. Images can be PNG, JPEG, WebP, GIF or AVIF up to 25 MB each. Compatible MP4 and WebM videos can be up to 50 MB each. Built-in videos have a separate allowance.
 
+### Smart power saving
+
+In the development build, all five switches in **Motion → Smart power saving** start off on first use and after a settings reset. Upgrades keep your saved choices. To reduce power use, you can pause idle effects, lower video FPS while reading, pause the video while scrolling or typing, or pause effects on blur.
+
+**Gallery → Pause video on blur** and **Free effects when hidden** are independent. To keep the wallpaper playing when a visible window loses focus, turn off both the Gallery blur setting and **Motion → Pause effects on blur**.
+
 ## Token usage
 
 Open **Usage → Read local usage**, then choose **Today**, **7 days** or **30 days**. Expand a model to see input, cached input, output, reasoning, cache hit rate and response count.

@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for v0.3.11. */
 // SPDX-License-Identifier: GPL-3.0-only
@@ -32,13 +33,51 @@ export function movie(rev, mime = 'video/mp4', externalMusic = false, directURL,
   let url;
   // Avoid cropping most of a phone wallpaper away on landscape displays.
   // A single small, blurred still fills the margins without a second decoder.
-  let backdrop;
+  let backdrop, backdropPainted = false, pendingPaint;
   const resize = new ResizeObserver(adapt);
+  function cancelPaint() {
+    if (!pendingPaint) return;
+    if (pendingPaint.video) v.cancelVideoFrameCallback?.(pendingPaint.id);
+    else cancelAnimationFrame(pendingPaint.id);
+    pendingPaint = null;
+  }
+  function detachBackdrop() {
+    cancelPaint();
+    backdrop?.remove();
+    backdropPainted = false;
+  }
+  function paintBackdrop() {
+    if (!live || !backdrop?.isConnected || v.readyState < 2) return false;
+    try {
+      const ctx = backdrop.getContext('2d');
+      ctx.filter = 'blur(7px)';
+      ctx.drawImage(v, -16, -16, 160, 128);
+      backdropPainted = true;
+      return true;
+    } catch {
+      // Keep the original composition even if canvas drawing is disabled.
+      return false;
+    }
+  }
+  function requestBackdropPaint() {
+    if (backdropPainted) return;
+    // A paused media element can still expose its last decoded frame. Draw it
+    // synchronously instead of waiting forever for a new video frame.
+    if (paintBackdrop()) return cancelPaint();
+    if (pendingPaint) return;
+    const request = pendingPaint = {video: !!v.requestVideoFrameCallback};
+    const draw = () => {
+      if (pendingPaint !== request) return;
+      pendingPaint = null;
+      paintBackdrop();
+    };
+    request.id = request.video ? v.requestVideoFrameCallback(draw) : requestAnimationFrame(draw);
+  }
   function adapt() {
     if (!live || !ready || !v.videoWidth || !v.videoHeight || !l.clientWidth || !l.clientHeight) return;
     const ratio = (l.clientWidth * v.videoHeight) / (l.clientHeight * v.videoWidth);
     if (Math.min(ratio, 1 / ratio) >= 0.7) {
-      backdrop?.remove();
+      detachBackdrop();
       for (const node of [v,glass?.canvas]) if (node) {
         for (const attr of ['object-fit','inset','width','height']) node.style.removeProperty(attr);
       }
@@ -52,20 +91,9 @@ export function movie(rev, mime = 'video/mp4', externalMusic = false, directURL,
       backdrop.width = 128;
       backdrop.height = 96;
       backdrop.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:.78';
-      const paint = () => {
-        if (!live) return;
-        try {
-          const ctx = backdrop.getContext('2d');
-          ctx.filter = 'blur(7px)';
-          ctx.drawImage(v, -16, -16, 160, 128);
-        } catch {
-          // Keep the original composition even if canvas drawing is disabled.
-        }
-      };
-      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(paint);
-      else requestAnimationFrame(paint);
     }
     if (!backdrop.isConnected) l.insertBefore(backdrop, v);
+    requestBackdropPaint();
   }
   v.className = 'cp-wp-media we-gallery-video';
   v.muted = true;
@@ -118,7 +146,8 @@ export function movie(rev, mime = 'video/mp4', externalMusic = false, directURL,
     stream?.dispose();
     stream = null;
     resize.disconnect();
-    backdrop?.remove();
+    detachBackdrop();
+    backdrop = null;
     if (music) {
       music.pause();
       music.removeAttribute('src');

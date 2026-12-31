@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-24 by jjj-n. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-23 by XiGuaOhh. */
@@ -190,17 +191,26 @@ function mountConversation() {
     }
     sky?.resize(w, Math.min(h, home ? 540 : 340), Math.min(home ? 1 : .85, devicePixelRatio));
     sky?.invalidate();
-    if (field && gridKey !== w + '/' + h) {
+    if (field) {
       const cols = Math.ceil(w / rippleCore.RIPPLE.cellWidth), rows = Math.ceil(h / rippleCore.RIPPLE.cellHeight);
-      const cv = layer.querySelector('.cp-runes') || doc.createElement('canvas');
-      cv.className = 'cp-runes';
-      if (!cv.isConnected) layer.append(cv);
-      cv.width = w; cv.height = h;
-      waves = rippleCore.createWaveField(cols,rows);
-      if (glyphs) glyphs.resize(cols,rows,waves,1);
-      else glyphs = rippleCore.createGlyphField(cv,cols,rows,waves,{});
-      gridKey = w + '/' + h;
-    } else if (!field && glyphs) {
+      const nextGridKey = cols + '/' + rows;
+      let cv = layer.querySelector('.cp-runes');
+      if (!cv) {
+        cv = doc.createElement('canvas');
+        cv.className = 'cp-runes';
+        layer.append(cv);
+      }
+      // Resizing the backing store clears the canvas, even for a redundant
+      // assignment. Keep the simulation alive until a row or column changes.
+      if (cv.width !== w) cv.width = w;
+      if (cv.height !== h) cv.height = h;
+      if (gridKey !== nextGridKey) {
+        waves = rippleCore.createWaveField(cols,rows);
+        if (glyphs) glyphs.resize(cols,rows,waves,1);
+        else glyphs = rippleCore.createGlyphField(cv,cols,rows,waves,{});
+        gridKey = nextGridKey;
+      }
+    } else if (glyphs) {
       glyphs.dispose();
       lastGlyph=0;
       glyphs = gridKey = waves = pointer = null;
