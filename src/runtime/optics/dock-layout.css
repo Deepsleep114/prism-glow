@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine - GPL-3.0-only - Modified 2027-01-01. */
 /* Obsidian Prism © 2026 RMvdesi · GPL-3.0-only · RMvdesi/obsidian-prism @ 7a8f205
  * Adapted for Codex Prism, 2026-12-14. Private renderer scope and Codex DOM bindings. */
 /* Obsidian Prism Dock - Shadow DOM Layout, Rail, Header, Ghost and Groups
@@ -10,11 +11,13 @@
 .prism-dock {
   position: fixed;
   top: var(--dock-titlebar-inset, 36px);
-  right: var(--dock-right-offset, 0px);
+  right: max(0px, var(--dock-right-offset, 0px));
   bottom: 0;
   z-index: 9992;
-  width: min(var(--dock-width), 92vw);
-  max-width: calc(100vw - var(--dock-right-offset, 0px) - 8px);
+  /* max-width is also the resize handle's limit, including custom insets. */
+  --dock-available-width: max(0px, min(92vw, calc(100vw - var(--dock-resolved-right, 0px) - 8px)));
+  width: min(var(--dock-width), var(--dock-available-width));
+  max-width: var(--dock-available-width);
   height: calc(100vh - var(--dock-titlebar-inset, 36px));
   border-top-left-radius: 12px;
   display: grid;
@@ -83,9 +86,9 @@
   opacity: 0;
   transition: opacity 140ms ease;
 }
-.dock-resize-handle:hover::after,
-.dock-resize-handle:focus-visible::after,
-.dock-resize-handle.is-dragging::after { opacity: 0.92; }
+.dock-resize-handle[aria-disabled="true"] { cursor: default; touch-action: auto; }
+.dock-resize-handle[aria-disabled="true"]::after { transition: none; opacity: 0; }
+.dock-resize-handle[aria-disabled="false"]:is(:hover, :focus-visible, .is-dragging)::after { opacity: 0.92; }
 .dock-resize-handle:focus-visible { outline: none; }
 .dock-rail {
   grid-area: rail;

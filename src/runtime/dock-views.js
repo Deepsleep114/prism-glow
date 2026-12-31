@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2027-01-01. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-21 by XiGuaOhh for Wallpaper Engine support. */
@@ -329,6 +330,16 @@ function wallpaperView(ui) {
       config.blurSaver && !wp.pauseOnBlur && note(text('若想切换窗口后继续播放，还需关闭「动效」里的「切换窗口时暂停动效」。','To keep playing, also turn off Pause effects on blur in Motion.'))),
   ];
 }
+// Font commits can occur during pointerdown, before the next control
+// receives its click. Refresh just the values, not the click targets.
+function updateFontCard(input) {
+  const key=input.dataset.focus, value=config[key];
+  const group=input.parentElement;
+  const family=value==='default' ? (key==='codeFont'?'var(--font-mono)':'') : value;
+  group.querySelector('.font-sample').style.fontFamily=family;
+  if (input.getRootNode().activeElement!==input) input.value=value==='default'?'':value;
+  for (const b of group.querySelectorAll('[data-font-choice]')) pressed(b,b.dataset.fontChoice===value);
+}
 function motionView(ui) {
   function option(key,label,hint) {
     const control=toggle(label,config[key],v=>patchConfig({[key]:v}),hint);
@@ -348,19 +359,31 @@ function motionView(ui) {
   const caretTitle=text('平滑光标','Smooth caret'),liga=text('代码连字','Code ligatures');
   function font(key,label,sample) {
     const preview = el('p','font-sample',sample);
-    if (config[key]!=='default') preview.style.fontFamily=config[key];
-    else if (key==='codeFont') preview.style.fontFamily='var(--font-mono)';
     const input = el('input','font-input');
     input.placeholder=text('输入本机字体名称','Local font name');
-    input.value=config[key]==='default'?'':config[key];
     input.dataset.focus=key;
     input.setAttribute('aria-label',label);
     input.maxLength=80;
-    input.onkeydown = e => { if (e.key==='Enter') input.blur(); };
-    input.onchange = () => patchConfig({[key]:input.value.replace(/[\u0000-\u001f\u007f;"'<>\\]/g,'').trim()||'default'});
+    input.onkeydown = e => { if (e.key==='Enter' && !e.isComposing && e.keyCode!==229) input.blur(); };
+    input.onchange = () => {
+      if (disposed || !input.isConnected) return;
+      const value=input.value.replace(/[\u0000-\u001f\u007f;"'<>\\]/g,'').trim()||'default';
+      if (value!==config[key]) patchConfig({[key]:value});
+    };
+    // A peer may have changed this font while the field had focus. An
+    // untouched field takes that value on blur without creating a new edit.
+    input.onblur = () => queueMicrotask(()=>{
+      if (input.isConnected && !disposed) updateFontCard(input);
+    });
     const choices = key==='codeFont' ? ['Cascadia Code','Consolas','JetBrains Mono'] : ['Segoe UI Variable Text','Microsoft YaHei UI','Inter'];
-    return card(heading(label),preview,input,el('div','wrap',...['default',...choices].map(val=>pressed(
-      button('chip',val==='default'?text('默认','Default'):val,()=>patchConfig({[key]:val})),config[key]===val))));
+    const presets=['default',...choices].map(val=>{
+      const b=button('chip',val==='default'?text('默认','Default'):val,()=>patchConfig({[key]:val}));
+      b.dataset.fontChoice=val;
+      return b;
+    });
+    const group=card(heading(label),preview,input,el('div','wrap',...presets));
+    updateFontCard(input);
+    return group;
   }
   return [
     card(heading(text('动效强度','Motion')),
@@ -646,7 +669,7 @@ function systemView(ui) {
         'Local debugging stays on when effects are off. To end it, save your work, quit from the system tray, then use the regular Codex shortcut.'
       )),
       line(lang,segments(lang,[['auto',text('自动','Auto')],['zh-CN','中文'],['en','EN']],config.language,v=>patchConfig({language:v}))),
-      line(text('面板宽度','Dock width'),button('chip',config.dockWidth+' px',()=>patchConfig({dockWidth:424}),config.dockWidth+' px',icon('reload',13)))),
+      line(text('面板宽度','Dock width'),button('chip',config.dockWidth+' px',ui.resetWidth,config.dockWidth+' px',icon('reload',13)))),
     // Older UI hosts do not supply the shared structural check.
     ...(typeof inspectWindowStructure === 'function' ? [windowCheckCard()] : []),
     ...(ui.update.iconRepair === 'unsupported' ? [] : [shortcutCard(ui)]),

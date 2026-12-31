@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2027-01-01. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
 /* Codex Prism · GPL-3.0-only · Modified 2026-12-26 by jayjay9191. */
@@ -10,7 +11,7 @@ function mountPrismDock() {
   const shadow = host.attachShadow({mode:'open'});
   let open = false, activeTab = 'appearance', previous, titlebar;
   let importing = '', pendingFile = '', pendingRequest = 0, importTimer, updateTimer, iconTimer;
-  let toastTimer, busyTimer, confirmNode, dragging, lastRender, lastWidth, positionId;
+  let toastTimer, busyTimer, confirmNode, dragging, lastRender, positionId;
   const views = {appearance:appearanceView,wallpaper:wallpaperView,motion:motionView,mascot:mascotView,usage:()=>usage.view(),system:systemView};
   const opener = button('trigger','Wallpaper Codex Engine',()=>setOpen(!open),mark());
   opener.title='Wallpaper Codex Engine   ·   Alt + Shift + P';
@@ -20,8 +21,8 @@ function mountPrismDock() {
   const rail = el('nav','dock-rail');
   const main = el('main','dock-main');
   const handle = el('div','dock-resize-handle');
-  handle.tabIndex = 0;
-  for (const [key,value] of Object.entries({role:'separator','aria-orientation':'vertical','aria-valuemin':380,'aria-valuemax':560})) setAttr(handle,key,value);
+  const minWidth=380, maxWidth=560, workspaceMin=680, defaultWidth=424;
+  for (const [key,value] of Object.entries({role:'separator','aria-orientation':'vertical','aria-valuemin':minWidth,'aria-valuemax':maxWidth})) setAttr(handle,key,value);
   const notice = el('div','notice');
   notice.setAttribute('role','status');
   notice.hidden = true;
@@ -40,6 +41,7 @@ function mountPrismDock() {
   const ui = {
     filter:'all',get busy(){return Boolean(importing || pendingFile);},toast,hide,show,ask,refresh:()=>render(true),
     update:{phase:'idle',current:UI_VERSION,bytes:0},repairIcon,
+    resetWidth(){ if (config.dockWidth!==defaultWidth) patchConfig({dockWidth:defaultWidth}); },
     pick:()=>upload.click(),
     cancelLoading() {
       clearTimeout(busyTimer);
@@ -118,25 +120,75 @@ function mountPrismDock() {
   function schedulePosition() {
     if (!positionId && !disposed) positionId=requestAnimationFrame(syncPosition);
   }
-  // Only the workspace row participates in a pinned split. Never apply
-  // padding to the full-window menu root or cover the system caption buttons.
-  function syncDockSpace() {
-    const max = innerWidth - 680;
-    const split = open && config.keepOpen && max >= 380 && doc.querySelector('[data-app-shell-workspace-row]');
-    const space = split ? Math.min(max,lastWidth || config.dockWidth) : 0;
-    setAttr(de,'data-codex-prism-docked',space ? '1' : null);
-    setAttr(handle,'aria-valuemax',split ? Math.min(max,560) : 560);
-    setAttr(handle,'aria-valuenow',space || lastWidth || config.dockWidth);
-    styleVar('dock-space',space+'px');
-    if (space) host.style.setProperty('--dock-width',space+'px');
-    else host.style.removeProperty('--dock-width');
-    if (titlebar) setAttr(titlebar,'data-cp-fixed-title',space && titlebar.getBoundingClientRect().top >= 20 ? '1' : null);
+  // config.dockWidth is the preference. The grab owns only its preview.
+  // Read the panel's CSS cap, never the titlebar button's right inset or a
+  // previous frame's docked attribute. Avoid measuring an animated width.
+  function geometry() {
+    const viewport=Number.isFinite(innerWidth) && innerWidth>0 ? innerWidth : 0;
+    const preferred=Number.isFinite(config.dockWidth)
+      ? Math.max(minWidth,Math.min(maxWidth,Math.round(config.dockWidth))) : defaultWidth;
+    const compact=viewport<=420;
+    // A percentage offset can leave max-width serialized as a calc().
+    // Resolve right on the fixed panel and feed that length into its CSS.
+    const style=getComputedStyle(panel);
+    const right=parseFloat(style.right);
+    const inset=Number.isFinite(right) ? Math.max(0,right) : 0;
+    if (panel.style.getPropertyValue('--dock-resolved-right')!==inset+'px')
+      panel.style.setProperty('--dock-resolved-right',inset+'px');
+    const cap=parseFloat(style.maxWidth);
+    const available=Number.isFinite(cap) ? Math.max(0,Math.min(cap,viewport,maxWidth)) : 0;
+    const budget=Math.max(0,viewport-inset-workspaceMin);
+    const split=!!(open && config.keepOpen && budget>=minWidth && available>=minWidth &&
+      doc.querySelector('#root [data-app-shell-workspace-row]'));
+    const max=compact ? viewport : split ? Math.min(available,budget) : available;
+    const adjustable=open && !compact && Math.floor(max)>minWidth;
+    const width=compact ? viewport : Math.min(max,preferred);
+    return {viewport,inset,preferred,split,max,width,adjustable};
   }
-  function width(px) {
-    const limit = dragging && de.dataset.codexPrismDocked ? Math.min(560,innerWidth-680) : 560;
-    lastWidth=Math.max(380,Math.min(limit,Math.round(px)));
-    host.style.setProperty('--ag-dock-user-width',lastWidth+'px');
-    syncDockSpace();
+  function clearDrag() {
+    if (!dragging) return;
+    const {id}=dragging;
+    dragging=null;
+    panel.classList.remove('is-resizing');
+    if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+  }
+  // A changed viewport or layout invalidates the original grab coordinates.
+  // An incoming preference, by contrast, must survive a cancelled gesture.
+  function currentLayout() {
+    const layout=geometry();
+    if (dragging && (!layout.adjustable || layout.viewport!==dragging.viewport ||
+        layout.inset!==dragging.inset || layout.max!==dragging.max || layout.split!==dragging.split)) clearDrag();
+    return layout;
+  }
+  function syncDockSpace(layout=currentLayout()) {
+    const {preferred,split,max,width,adjustable}=layout;
+    const shown=dragging?.preview ?? width;
+    const space=split ? shown+layout.inset : 0;
+    setAttr(de,'data-codex-prism-docked',split ? '1' : null);
+    setAttr(handle,'aria-disabled',!adjustable);
+    setAttr(handle,'tabindex',adjustable?0:-1);
+    setAttr(handle,'aria-valuemin',adjustable?minWidth:shown);
+    setAttr(handle,'aria-valuemax',adjustable?max:shown);
+    setAttr(handle,'aria-valuenow',shown);
+    styleVar('dock-space',space+'px');
+    host.style.setProperty('--ag-dock-user-width',preferred+'px');
+    if (split || dragging?.preview!=null) host.style.setProperty('--dock-width',shown+'px');
+    else host.style.removeProperty('--dock-width');
+    if (titlebar) setAttr(titlebar,'data-cp-fixed-title',split && titlebar.getBoundingClientRect().top>=20?'1':null);
+  }
+  // A clipped edge may be fractional. Only an intentional change becomes
+  // an integral preference. Pushing against a limit is a no-op.
+  function adjustedWidth(layout,initial,requested) {
+    if (!layout.adjustable || !Number.isFinite(requested)) return null;
+    const shown=Math.max(minWidth,Math.min(layout.max,requested));
+    if (shown===initial) return null;
+    const next=Math.min(Math.floor(layout.max),Math.round(shown));
+    return next===initial ? null : next;
+  }
+  function commitWidth(layout,next) {
+    if (layout.adjustable && Number.isInteger(next) && next>=minWidth && next<=maxWidth &&
+        Math.min(next,layout.max)!==layout.width) patchConfig({dockWidth:next});
+    else syncDockSpace(layout);
   }
   function requestEngineGallery() {
     if(dock?.engineSupport && activeTab==='wallpaper' && location.pathname==='/index.html' && !win.__codexPrismEnginePanel)
@@ -241,11 +293,47 @@ function mountPrismDock() {
     if (changed && moving()) main.animate([{opacity:.3,translate:'0 5px'},{opacity:1,translate:'0 0'}],
       {duration:200,easing:'cubic-bezier(.2,.8,.25,1)'});
   }
+  // Removing a focused text field fires change before blur in Chromium.
+  // Keep both the field and its card connected, including during IME input.
+  function replaceAround(kept,nodes,replacement) {
+    const index=nodes.indexOf(replacement);
+    while (kept.previousSibling) kept.previousSibling.remove();
+    while (kept.nextSibling) kept.nextSibling.remove();
+    kept.before(...nodes.slice(0,index));
+    kept.after(...nodes.slice(index+1));
+  }
+  function renderContent(content) {
+    const editor=shadow.activeElement;
+    if (editor?.matches('input.font-input') && main.contains(editor)) {
+      const card=content.find(node=>node.querySelector('.font-input')?.dataset.focus===editor.dataset.focus);
+      if (card) {
+        const next=card.querySelector('.font-input');
+        editor.placeholder=next.placeholder;
+        setAttr(editor,'aria-label',next.getAttribute('aria-label'));
+        replaceAround(editor,[...card.childNodes],next);
+        replaceAround(editor.parentNode,content,card);
+        return;
+      }
+      // The host removed this tab. Detaching it is not a user commit.
+      editor.onchange=null;
+    }
+    main.replaceChildren(...content);
+  }
   function render(force=false) {
     if (!open || disposed) return;
     if (config.hiddenTabs.includes(activeTab)) activeTab='system';
-    const current=JSON.stringify([activeTab,config,heat.prefs,mode(),de.lang,motion(),ui.busy,ui.filter]);
-    if (!force && current===lastRender) return;
+    // Width changes need layout only, except for the value on System.
+    const viewConfig={...config};
+    if (activeTab!=='system') delete viewConfig.dockWidth;
+    if (activeTab==='motion') {
+      delete viewConfig.uiFont;
+      delete viewConfig.codeFont;
+    }
+    const current=JSON.stringify([activeTab,viewConfig,heat.prefs,mode(),de.lang,motion(),ui.busy,ui.filter]);
+    if (!force && current===lastRender) {
+      if (activeTab==='motion') main.querySelectorAll('.font-input').forEach(updateFontCard);
+      return;
+    }
     lastRender=current;
     const focus=shadow.activeElement?.dataset.focus;
     const scroll=main.scrollTop;
@@ -280,14 +368,14 @@ function mountPrismDock() {
     const content=views[activeTab](ui);
     if (!config.enabled && activeTab!=='system') content.unshift(button('upload',text('已暂停 · 点击恢复','Paused · Enable effects'),()=>patchConfig({enabled:true})));
     const engine=scroll>0 && activeTab==='wallpaper' && main.querySelector('#prism-wallpaper-engine');
-    main.replaceChildren(...content);
+    renderContent(content);
     main.scrollTop=scroll;
     // Wallpaper Engine puts its card back in a mutation observer. The shorter
     // gallery can clamp the scroll position until that card is back.
     if (engine && main.scrollTop<scroll) queueMicrotask(()=>{
       if (engine.isConnected) main.scrollTop=scroll;
     });
-    if (focus) {
+    if (focus && shadow.activeElement?.dataset.focus!==focus) {
       const target=[...shadow.querySelectorAll('[data-focus]')].find(x=>x.dataset.focus===focus);
       (target || panel).focus({preventScroll:true});
     }
@@ -303,7 +391,7 @@ function mountPrismDock() {
     handle.setAttribute('aria-label',text('面板宽度','Resize dock'));
     rail.setAttribute('aria-label',text('设置分类','Settings tabs'));
     setAttr(opener,'aria-expanded',open);
-    if (!dragging) width(config.dockWidth);
+    syncDockSpace();
     if (!titlebar?.isConnected) schedulePosition();
     render();
   }
@@ -334,22 +422,47 @@ function mountPrismDock() {
     } catch (error) {mediaError(error.message,id);}
   };
   handle.onpointerdown=e=>{
-    if (e.button!==0 || !open) return;
-    dragging={x:e.clientX,initial:panel.offsetWidth};
-    handle.setPointerCapture(e.pointerId);
+    if (e.button!==0 || dragging || !Number.isFinite(e.clientX)) return;
+    const layout=currentLayout();
+    syncDockSpace(layout);
+    if (!layout.adjustable) return;
+    try { handle.setPointerCapture(e.pointerId); } catch { return; }
+    const {viewport,inset,split,max,width}=layout;
+    dragging={id:e.pointerId,x:e.clientX,viewport,inset,split,max,width,preview:null};
     panel.classList.add('is-resizing');
   };
-  handle.onpointermove=e=>{ if (dragging) width(dragging.initial+dragging.x-e.clientX); };
-  handle.onlostpointercapture=()=>{
-    if (!dragging) return;
-    dragging=null;
-    panel.classList.remove('is-resizing');
-    patchConfig({dockWidth:lastWidth});
+  function previewWidth(layout,x) {
+    const dx=dragging.x-x;
+    return Math.abs(dx)>1 ? adjustedWidth(layout,dragging.width,dragging.width+dx) : null;
+  }
+  handle.onpointermove=e=>{
+    if (e.pointerId!==dragging?.id) return;
+    const layout=currentLayout();
+    if (dragging) dragging.preview=previewWidth(layout,e.clientX);
+    syncDockSpace(layout);
   };
-  handle.ondblclick=()=>patchConfig({dockWidth:424});
+  handle.onpointerup=e=>{
+    if (e.pointerId!==dragging?.id) return;
+    const layout=currentLayout();
+    // A release can carry a newer position than the last move event.
+    const next=dragging?.preview!=null ? previewWidth(layout,e.clientX) : null;
+    clearDrag();
+    commitWidth(layout,next);
+  };
+  handle.onpointercancel=handle.onlostpointercapture=e=>{
+    if (e.pointerId!==dragging?.id) return;
+    clearDrag();
+    syncDockSpace();
+  };
+  handle.ondblclick=()=>{
+    if (!dragging) commitWidth(currentLayout(),defaultWidth);
+  };
   handle.onkeydown=e=>{
     if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
-    e.preventDefault();width(panel.offsetWidth+(e.key==='ArrowLeft'?10:-10));patchConfig({dockWidth:lastWidth});
+    e.preventDefault();
+    if (dragging) return;
+    const layout=currentLayout();
+    commitWidth(layout,adjustedWidth(layout,layout.width,layout.width+(e.key==='ArrowLeft'?10:-10)));
   };
   listen(win,'keydown',ev=>{
     const inside=ev.composedPath().includes(host);
@@ -370,7 +483,10 @@ function mountPrismDock() {
   listen(doc,'pointerdown',ev=>{
     if (open && !config.keepOpen && !ev.composedPath().includes(host)) setOpen(false,false);
   },{capture:true});
-  listen(win,'resize',schedulePosition);
+  listen(win,'resize',()=>{
+    syncDockSpace();
+    schedulePosition();
+  });
   listen(navigator.windowControlsOverlay,'geometrychange',schedulePosition);
   listen(win,bondCore.EVENT_NAME,()=>{
     if (open && activeTab==='mascot') main.querySelector('.bond')?.replaceWith(bondPanel());
@@ -400,6 +516,7 @@ function mountPrismDock() {
       if (media || activeTab==='wallpaper') render(true);
     },
     destroy() {
+      clearDrag();
       clearTimeout(importTimer);
       usage.forget();
       delete win.__codexPrismGlowUsage;

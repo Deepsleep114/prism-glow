@@ -1,3 +1,4 @@
+/* Wallpaper Codex Engine · GPL-3.0-only · Modified 2027-01-01. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-31. */
 /* Wallpaper Codex Engine · GPL-3.0-only · Modified 2026-12-30. */
 /* Prism Glow · GPL-3.0-only · Modified 2026-12-28. */
@@ -73,8 +74,8 @@ const html = `<!doctype html><html data-theme="dark" lang="zh-CN"><style>
     </div></div></div>
   </div></main></div></div></html>`;
 
-async function fixture(t, settings={}, markup=html, compile=compileRuntimeBundle, pathname='/index.html') {
-  const page = await browser.newPage({viewport:{width:1920,height:1032}});
+async function fixture(t, settings={}, markup=html, compile=compileRuntimeBundle, pathname='/index.html', options={}) {
+  const page = await browser.newPage({viewport:{width:1920,height:1032},...options});
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   t.after(async () => { await page.close(); assert.deepEqual(errors,[]); });
@@ -1761,6 +1762,567 @@ test('all dock switches explain their effect and the motion page fits a narrow d
       }
     }
   }
+});
+
+test('font fields keep focus during IME Enter and save the committed value on ordinary Enter',async t=>{
+  const page=await fixture(t,{language:'zh-CN'});
+  await page.evaluate(()=>{window.patches=[];window.__codexPrismHostCall=raw=>patches.push(JSON.parse(raw).patch);});
+  await page.keyboard.press('Alt+Shift+p');
+  await page.locator('[data-tab=motion]').click();
+  const input=page.locator('.font-input').first();
+  await input.fill('Microsoft YaHei UI');
+  await input.evaluate(el=>{
+    el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'m'}));
+    el.dispatchEvent(new CompositionEvent('compositionupdate',{bubbles:true,data:'微'}));
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true,isComposing:true,keyCode:229,which:229}));
+  });
+  assert.equal(await input.evaluate(el=>el.getRootNode().activeElement===el),true);
+  assert.deepEqual(await page.evaluate(()=>window.patches),[]);
+  await input.press('Enter');
+  await page.waitForFunction(()=>window.patches.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.patches),[{uiFont:'Microsoft YaHei UI'}]);
+});
+
+test('fixed dock keyboard resizing respects available width and preserves the preference on narrow windows',async t=>{
+  const page=await fixture(t,{dockWidth:500,keepOpen:true,language:'en'});
+  await page.evaluate(()=>{
+    window.patches=[];
+    window.__codexPrismHostCall=raw=>patches.push(JSON.parse(raw).patch);
+    document.querySelector('[data-app-shell-frame]').setAttribute('data-app-shell-workspace-row','');
+  });
+  await page.setViewportSize({width:420,height:900});
+  await page.keyboard.press('Alt+Shift+p');
+  const handle=page.locator('.dock-resize-handle');
+  await handle.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await page.evaluate(()=>window.patches),[]);
+  assert.equal(await handle.getAttribute('aria-disabled'),'true');
+  assert.equal(await page.locator('.prism-dock').evaluate(el=>el.offsetWidth),420);
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await page.evaluate(()=>window.patches),[]);
+  await page.setViewportSize({width:1600,height:900});
+  await page.waitForFunction(()=>document.querySelector('#codex-prism-dock-host').shadowRoot.querySelector('.prism-dock').offsetWidth===500);
+  assert.equal(await page.locator('.prism-dock').evaluate(el=>el.offsetWidth),500);
+  assert.deepEqual(await page.evaluate(()=>window.patches),[]);
+});
+
+// Exercise both ends of the real save/broadcast protocol. The initiating
+// renderer can be skipped by configSync, so do not echo its own writes back.
+async function dockPair(t,{width=1600,keepOpen=true,dockWidth=500,motionLevel='off',markup=workspace}={}) {
+  const os=await import('node:os');
+  const {getPaths,writeConfig,updateConfigPatch}=await import('../src/config/store.mjs');
+  const {configSync}=await import('../src/daemon/config-sync.mjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'prism-dock-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const initial=writeConfig({language:'en',keepOpen,dockWidth,motionLevel,mascot:{enabled:false}},home);
+  const disk=()=>JSON.parse(fs.readFileSync(getPaths(home).configFile,'utf8'));
+  const sessions=new Map();
+  const sync=configSync(home,sessions,()=>false);
+  sync.refresh();
+  async function mount(viewport,html) {
+    const page=await fixture(t,initial,html,compileRuntimeBundle,'/index.html',
+      {viewport:{width:viewport,height:900},hasTouch:true,offline:true});
+    page.setDefaultTimeout(4500);
+    const entry={ready:true,session:{evaluate:source=>page.evaluate(source)}};
+    sessions.set(page,entry);
+    await page.evaluate(()=>{
+      window.dockWrites=[];
+      window.__codexPrismHostCall=raw=>{
+        const msg=JSON.parse(raw);
+        if (msg.type==='patchConfig') dockWrites.push(msg);
+      };
+      const h=document.getElementById('codex-prism-dock-host').shadowRoot.querySelector('.dock-resize-handle');
+      window.captures=[];
+      const capture=h.setPointerCapture.bind(h);
+      h.setPointerCapture=id=>{capture(id);captures.push(id);};
+    });
+    await sync.push(entry,true);
+    await page.keyboard.press('Alt+Shift+p');
+    await dockPaint(page);
+    return page;
+  }
+  const a=await mount(width,markup),b=await mount(1600,workspace);
+  const broadcast=patch=>sync.broadcast(updateConfigPatch(patch,home));
+  async function flush(page,expected) {
+    const messages=await page.evaluate(()=>dockWrites.splice(0));
+    assert.deepEqual(messages.map(m=>m.patch),expected,'exact local save requests');
+    for (const msg of messages) {
+      if ('dockWidth' in msg.patch) {
+        const n=msg.patch.dockWidth;
+        assert.ok(Number.isInteger(n) && n>=380 && n<=560,'illegal width submitted');
+      }
+      await sync.save(sessions.get(page),msg);
+      await Promise.all([...sessions.values()].map(entry=>entry.sync));
+    }
+  }
+  async function check(saved,{fromA=[],fromB=[],preview,grabbing=false,inset=0,hasRow=true}={}) {
+    await flush(a,fromA);
+    await flush(b,fromB);
+    assert.equal(disk().dockWidth,saved,'persisted preference');
+    assert.equal(sync.config.dockWidth,saved,'daemon preference');
+    for (const p of [a,b]) {
+      await dockPaint(p);
+      if (motionLevel!=='off') await p.locator('.prism-dock').evaluate(n=>Promise.allSettled(n.getAnimations().map(a=>a.finished)));
+      await checkDockGeometry(p,saved,{
+        pinned:disk().keepOpen,preview:p===a?preview:undefined,grabbing:p===a&&grabbing,
+        inset:p===a?inset:0,hasRow:p===b||hasRow
+      });
+    }
+  }
+  return {a,b,check,disk,broadcast,resync:()=>sync.push(sessions.get(a))};
+}
+async function dockPaint(page) {
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+}
+async function dockViewport(page,width) {
+  await page.setViewportSize({width,height:900});
+  await dockPaint(page);
+}
+async function checkDockGeometry(page,saved,{pinned,preview,grabbing,inset,hasRow}) {
+  const v=page.viewportSize().width,split=hasRow&&pinned&&v>=1060+inset;
+  const max=v<=420?v:Math.min(560,v*.92,v-inset-8,split?v-inset-680:Infinity);
+  const shown=v<=420?v:Math.min(max,preview??saved);
+  const adjustable=v>420&&Math.floor(max)>380;
+  const box=await page.evaluate(()=>{
+    const host=document.getElementById('codex-prism-dock-host'),root=host.shadowRoot;
+    const panel=root.getElementById('prism-panel'),h=root.querySelector('.dock-resize-handle');
+    const rect=panel.getBoundingClientRect();
+    const aria=['min','now','max'].map(k=>Number(h.getAttribute('aria-value'+k)??NaN));
+    return {width:rect.width,right:rect.right,aria,disabled:h.getAttribute('aria-disabled'),tab:h.tabIndex,
+      cursor:getComputedStyle(h).cursor,glow:getComputedStyle(h,'::after').opacity,
+      saved:host.style.getPropertyValue('--ag-dock-user-width'),
+      row:document.querySelector('[data-app-shell-workspace-row]')?.getBoundingClientRect().right??null,
+      space:document.documentElement.style.getPropertyValue('--codex-prism-dock-space'),
+      split:document.documentElement.dataset.codexPrismDocked==='1',
+      dragging:panel.classList.contains('is-resizing'),capture:captures.length>0&&h.hasPointerCapture(captures.at(-1)),
+      writes:dockWrites.map(m=>m.patch)};
+  });
+  const near=(n,want,prop)=>assert.ok(Math.abs(n-want)<.03,v+'px '+prop+' expected '+want+', got '+n);
+  near(box.width,shown,'panel');
+  near(box.right,v-inset,'panel right');
+  assert.equal(box.saved,saved+'px','renderer preference');
+  assert.equal(box.split,split,'current split mode');
+  if (hasRow) near(box.row,split?v-inset-shown:v,'workspace right');
+  else assert.equal(box.row,null);
+  assert.equal(box.space,(split?shown+inset:0)+'px');
+  const [min,now,end]=box.aria;
+  assert.ok(min<=now&&now<=end,'ordered separator range');
+  near(min,adjustable?380:shown,'aria min');
+  near(now,box.width,'aria now');
+  near(end,adjustable?max:shown,'aria max');
+  assert.equal(box.disabled,String(!adjustable));
+  assert.equal(box.tab,adjustable?0:-1);
+  assert.equal(box.cursor,adjustable?'ew-resize':'default');
+  if (!adjustable) assert.equal(box.glow,'0');
+  assert.equal(box.dragging,grabbing);
+  assert.equal(box.capture,grabbing);
+  assert.deepEqual(box.writes,[],'no feedback or duplicate saves');
+}
+async function dockArrow(page,key) {
+  const h=page.locator('.dock-resize-handle');
+  await h.focus();
+  await page.keyboard.press(key);
+}
+async function dockGrab(page,dx=0) {
+  const box=await page.locator('.dock-resize-handle').boundingBox();
+  const move=distance=>page.mouse.move(box.x+3+distance,box.y+65);
+  await move(0);await page.mouse.down();
+  if (dx) await move(dx);
+  return move;
+}
+async function dockReset(page) {
+  const {x,y}=await page.locator('.dock-resize-handle').boundingBox();
+  await page.mouse.dblclick(x+3,y+65);
+}
+
+const dockViewports=[320,379,380,419,420,421,525,526,600,1059,1060,1061,1082,1180,1240,1600];
+for (const keepOpen of [false,true]) {
+  for (const width of dockViewports) {
+    test('dock regression: '+(keepOpen?'pinned ':'floating ')+width+'px at boot, shrink, edit and restore',async t=>{
+      const {a,check,broadcast}=await dockPair(t,{keepOpen,width});
+      await check(500);
+      await dockViewport(a,1600);
+      await check(500);
+      await dockViewport(a,width);
+      await check(500);
+      const limit=keepOpen&&width>=1060?Math.min(560,width-680):Math.min(560,.92*width);
+      const adjustable=width>420&&limit>380;
+      const visible=Math.min(limit,500);
+      // Releasing a real pointer without moving never saves the clipped width.
+      await dockGrab(a);
+      await check(500,{grabbing:adjustable});
+      await a.mouse.up();
+      await check(500);
+      assert.equal(await a.evaluate(()=>captures.length),+adjustable);
+      const dragged=adjustable?Math.max(380,Math.round(visible-10)):500;
+      await dockGrab(a,10);
+      await check(500,{grabbing:adjustable,preview:adjustable?dragged:undefined});
+      await a.mouse.up();
+      await check(dragged,{fromA:adjustable?[{dockWidth:dragged}]:[]});
+      await dockViewport(a,1600);
+      await check(dragged);
+      await broadcast({dockWidth:500});
+      await dockViewport(a,width);await check(500);
+      await dockArrow(a,'ArrowLeft');
+      const wider=adjustable&&visible<limit?Math.min(510,Math.floor(limit)):500;
+      await check(wider,{fromA:wider===500?[]:[{dockWidth:wider}]});
+      await dockArrow(a,'ArrowRight');
+      const reduced=adjustable?Math.max(380,Math.round(Math.min(wider,limit)-10)):500;
+      await check(reduced,{fromA:adjustable?[{dockWidth:reduced}]:[]});
+      await dockReset(a);
+      const reset=adjustable?424:500;
+      await check(reset,{fromA:adjustable?[{dockWidth:424}]:[]});
+      await dockReset(a);
+      await check(reset);
+      await dockViewport(a,1600);
+      await check(reset);
+    });
+  }
+}
+
+test('dock interaction: split ceiling, no-op gestures, resync, unpin and restore use the latest preference',async t=>{
+  const {a,b,check,resync,broadcast}=await dockPair(t);
+  await dockViewport(a,1082);
+  await check(500);
+  await dockArrow(a,'ArrowLeft');
+  await check(500);
+  await dockViewport(a,1600);
+  await check(500);
+  await dockArrow(a,'ArrowLeft');
+  await check(510,{fromA:[{dockWidth:510}]});
+  await broadcast({dockWidth:500});
+  await dockViewport(a,1082);
+  await dockGrab(a,-24);await a.mouse.up();
+  await check(500);
+  const move=await dockGrab(a,15);
+  await check(500,{preview:387,grabbing:true});
+  await move(0);await a.mouse.up();
+  await check(500);
+  await dockReset(a);
+  await resync();
+  await check(500);
+  await dockArrow(b,'ArrowRight');
+  await check(490,{fromB:[{dockWidth:490}]});
+  await broadcast({keepOpen:false});await check(490);
+  await broadcast({keepOpen:true});await check(490);
+  await dockViewport(a,1600);
+  await check(490);
+});
+
+test('dock interaction: current CSS cap, fractional overlay and a real 421px drag stay in sync',async t=>{
+  const {a,check,broadcast}=await dockPair(t);
+  await dockViewport(a,421);
+  await check(500);
+  await dockGrab(a,-8);await a.mouse.up();
+  await check(500);
+  await dockGrab(a,10);await a.mouse.up();
+  await check(380,{fromA:[{dockWidth:380}]});
+  await dockViewport(a,1600);await check(380);
+  await broadcast({keepOpen:false,dockWidth:500});
+  await dockViewport(a,600);await check(500);
+  await a.locator('#codex-prism-dock-host').evaluate(h=>{
+    h.style.setProperty('--dock-right-offset','calc(95px + 25px)');
+  });
+  await a.evaluate(()=>window.dispatchEvent(new Event('resize')));
+  await check(500,{inset:120});
+  await dockArrow(a,'ArrowLeft');await check(500,{inset:120});
+  await dockArrow(a,'ArrowRight');
+  await check(462,{inset:120,fromA:[{dockWidth:462}]});
+  await dockViewport(a,1600);await check(462,{inset:120});
+});
+
+test('dock interaction: resize and keydown before the next frame choose the live workspace and viewport',async t=>{
+  const {a,check,broadcast}=await dockPair(t);
+  for (const [width,next] of [[600,510],[421,500],[420,500],[1060,500],[1082,500]]) {
+    await broadcast({dockWidth:500});
+    await check(500);
+    await a.evaluate(()=>{
+      // Run before the normal resize listener and its queued positioning frame.
+      window.addEventListener('resize',()=>{
+        const root=document.getElementById('codex-prism-dock-host').shadowRoot;
+        const h=root.querySelector('.dock-resize-handle');
+        h.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+        window.synchronous=[root.host.style.getPropertyValue('--ag-dock-user-width'),
+          document.documentElement.style.getPropertyValue('--codex-prism-dock-space'),
+          h.getAttribute('aria-disabled'),root.getElementById('prism-panel').getBoundingClientRect().width];
+      },{once:true,capture:true});
+    });
+    await dockViewport(a,width);
+    const [preference,space,disabled,actual]=await a.evaluate(()=>synchronous);
+    assert.equal(preference,next+'px');
+    assert.equal(space,width>=1060?(width-680)+'px':'0px');
+    assert.equal(disabled,String(width===420||width===1060));
+    assert.ok(actual>0&&actual<=width);
+    await check(next,{fromA:next===500?[]:[{dockWidth:next}]});
+    await dockViewport(a,1600);await check(next);
+  }
+  await dockViewport(a,1082);
+  await a.evaluate(()=>{
+    const row=document.querySelector('[data-app-shell-workspace-row]');
+    row.removeAttribute('data-app-shell-workspace-row');
+    const h=document.getElementById('codex-prism-dock-host').shadowRoot.querySelector('.dock-resize-handle');
+    h.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+  });
+  await check(510,{fromA:[{dockWidth:510}],hasRow:false});
+  await dockViewport(a,1600);await check(510,{hasRow:false});
+});
+
+test('dock interaction: invalid viewport and pointer values cannot poison the saved width',async t=>{
+  const {a,check}=await dockPair(t);
+  await a.evaluate(()=>{
+    const h=document.getElementById('codex-prism-dock-host').shadowRoot.querySelector('.dock-resize-handle');
+    const original=Object.getOwnPropertyDescriptor(window,'innerWidth');
+    try {
+      for (const value of [-1,NaN,Infinity,-Infinity]) {
+        Object.defineProperty(window,'innerWidth',{configurable:true,value});
+        h.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+        if (h.getAttribute('aria-disabled')!=='true') throw Error('invalid range enabled');
+      }
+    } finally {
+      Object.defineProperty(window,'innerWidth',original);
+      window.dispatchEvent(new Event('resize'));
+    }
+  });
+  await check(500);
+  await dockGrab(a);
+  await a.locator('.dock-resize-handle').evaluate(h=>{
+    const id=captures.at(-1);
+    for (const clientX of [NaN,Infinity,-Infinity]) h.onpointermove({pointerId:id,clientX});
+  });
+  await a.mouse.up();
+  await check(500);
+});
+
+test('dock interaction: one pixel, return to origin, lost capture and disabling during a drag never commit',async t=>{
+  const {a,check}=await dockPair(t);
+  for(const dx of [1,-1]) {
+    await dockGrab(a,dx);await a.mouse.up();
+    await check(500);
+  }
+  const back=await dockGrab(a,22);await back(0);await a.mouse.up();await check(500);
+  const lost=await dockGrab(a,22);
+  await check(500,{preview:478,grabbing:true});
+  await a.locator('.dock-resize-handle').evaluate(h=>h.releasePointerCapture(captures.at(-1)));
+  await lost(24);await a.mouse.up();await check(500);
+  for (const width of [420,1060,1082,1059]) {
+    await dockGrab(a,22);await check(500,{preview:478,grabbing:true});
+    await dockViewport(a,width);await check(500);
+    await a.mouse.up();await check(500);
+    await dockViewport(a,1600);await check(500);
+  }
+});
+
+test('dock interaction: peer broadcasts survive idle release, cancellation and resize, a real edit writes once',async t=>{
+  const {a,b,check,broadcast}=await dockPair(t);
+  for(const mode of ['idle','resize','return','cancel','commit']){
+    await broadcast({dockWidth:500});await check(500);
+    const changed=!['idle','resize'].includes(mode);
+    const move=await dockGrab(a,changed?22:0);
+    await dockArrow(b,'ArrowRight');
+    await check(490,{fromB:[{dockWidth:490}],grabbing:true,preview:changed?478:undefined});
+    if (mode==='resize') await dockViewport(a,420);
+    if (mode==='return') await move(0);
+    if (mode==='cancel') await a.locator('.dock-resize-handle').evaluate(h=>
+      h.dispatchEvent(new PointerEvent('pointercancel',{pointerId:captures.at(-1),bubbles:true})));
+    await a.mouse.up();
+    const value=mode==='commit'?478:490;
+    await check(value,{fromA:mode==='commit'?[{dockWidth:478}]:[]});
+    await dockViewport(a,1600);await check(value);
+  }
+});
+
+test('dock interaction: a second touch cannot take over and touch cancellation restores both windows',async t=>{
+  const {a,check}=await dockPair(t);
+  const session=await a.context().newCDPSession(a);
+  const h=a.locator('.dock-resize-handle'),box=await h.boundingBox();
+  const contact=(id,dx)=>({id,x:box.x+3+dx,y:box.y+id*55});
+  const touch=(type,...touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
+  await touch('touchStart',contact(1,0));
+  await touch('touchMove',contact(1,22));
+  await check(500,{preview:478,grabbing:true});
+  await touch('touchStart',contact(1,22),contact(2,22));
+  await touch('touchMove',contact(1,22),contact(2,60));
+  await check(500,{preview:478,grabbing:true});
+  assert.equal(await a.evaluate(()=>captures.length),1);
+  await touch('touchCancel');
+  await check(500);
+  await dockGrab(a,22);await a.mouse.up();
+  await check(478,{fromA:[{dockWidth:478}]});
+});
+
+test('dock interaction: consecutive keyboard edits use the target during normal width transitions',async t=>{
+  const {a,check}=await dockPair(t,{motionLevel:'smooth'});
+  const h=a.locator('.dock-resize-handle');
+  await h.focus();
+  const transitions=await a.locator('.prism-dock').evaluate(n=>getComputedStyle(n).transitionProperty);
+  assert.match(transitions,/width/);
+  await h.press('ArrowLeft');await h.press('ArrowLeft');
+  await check(520,{fromA:[{dockWidth:510},{dockWidth:520}]});
+});
+
+for (const font of ['uiFont','codeFont']) {
+  test('dock font: '+font+' guards every IME Enter combination and saves once on Enter or user blur',async t=>{
+    const {a,check,disk}=await dockPair(t);
+    await a.locator('[data-tab=motion]').click();
+    const input=a.locator('.font-input[data-focus="'+font+'"]');
+    await input.fill('Microsoft YaHei UI');
+    for (const [isComposing,keyCode] of [[true,13],[false,229],[true,229]]) {
+      assert.equal(await input.evaluate((el,ev)=>{
+        const key=new KeyboardEvent('keydown',{...ev,key:'Enter',bubbles:true,composed:true});
+        el.dispatchEvent(key);
+        return el.getRootNode().activeElement===el;
+      },{isComposing,keyCode}),true);
+      await check(500);
+      assert.equal(disk()[font],'default');
+    }
+    await input.press('Enter');
+    await check(500,{fromA:[{[font]:'Microsoft YaHei UI'}]});
+    assert.equal(disk()[font],'Microsoft YaHei UI');
+    assert.equal(await input.evaluate(el=>el.getRootNode().activeElement===el),false);
+    await input.fill('  Example Font  ');
+    await a.keyboard.press('Tab');
+    await check(500,{fromA:[{[font]:'Example Font'}]});
+    assert.equal(disk()[font],'Example Font');
+    assert.equal(await input.inputValue(),'Example Font');
+  });
+
+  for (const composing of [false,true]) {
+    test('dock font: '+font+' retains the original '+(composing?'IME composition':'draft and backward selection')+' across broadcasts',async t=>{
+      const {a,b,check,broadcast,disk,resync}=await dockPair(t);
+      await a.locator('[data-tab=motion]').click();
+      const input=a.locator('.font-input[data-focus="'+font+'"]');
+      await input.focus();
+      await input.evaluate(el=>{
+        window.editing=el;
+        window.fontEvents=[];
+        for(const type of ['compositionstart','compositionend','change','blur'])el.addEventListener(type,()=>fontEvents.push(type));
+      });
+      if (composing) {
+        const session=await a.context().newCDPSession(a);
+        await session.send('Input.imeSetComposition',{text:'微软',selectionStart:2,selectionEnd:2});
+      } else {
+        await input.fill('Draft Font');
+        await input.evaluate(el=>el.setSelectionRange(1,5,'backward'));
+      }
+      const draft=()=>input.evaluate(el=>({
+        original:el===editing,focused:el.getRootNode().activeElement===el,
+        value:el.value,selection:[el.selectionStart,el.selectionEnd,el.selectionDirection],events:fontEvents
+      }));
+      const before=await draft();
+      assert.equal(before.value,composing?'微软':'Draft Font');
+      assert.equal(before.focused,true);
+      assert.deepEqual(before.events,composing?['compositionstart']:[]);
+      await dockArrow(b,'ArrowRight');
+      await check(490,{fromB:[{dockWidth:490}]});
+      assert.deepEqual(await draft(),before);
+      // Exercise the full redraw path, not just the width-only fast path.
+      await broadcast({language:'zh-CN',taskFlow:false});
+      await resync();
+      await check(490);
+      assert.deepEqual(await draft(),before);
+      assert.equal(await input.getAttribute('aria-label'),font==='uiFont'?'界面字体':'代码字体');
+      assert.equal(disk()[font],'default');
+      if (composing) await a.keyboard.insertText('微软雅黑');
+      const committed=composing?'微软雅黑':'Draft Font';
+      assert.equal(await input.inputValue(),committed);
+      await input.press('Enter');
+      await check(490,{fromA:[{[font]:committed}]});
+      assert.equal(disk()[font],committed);
+      await b.locator('[data-tab=motion]').click();
+      assert.equal(await b.locator('.font-input[data-focus="'+font+'"]').inputValue(),committed);
+    });
+  }
+}
+test('dock font: removing Motion from the host discards an uncommitted draft without saving it',async t=>{
+  const {a,broadcast,check,disk}=await dockPair(t);
+  await a.locator('[data-tab=motion]').click();
+  const input=a.locator('.font-input').first();
+  await input.fill('Unsubmitted');
+  await broadcast({hiddenTabs:['motion']});
+  await check(500);
+  assert.equal(await a.locator('.font-input').count(),0);
+  assert.equal(disk().uiFont,'default');
+});
+
+test('dock interaction: percentage insets keep the workspace aligned and the ARIA cap in CSS pixels',async t=>{
+  const {a,check}=await dockPair(t);
+  const inset=async value=>a.locator('#codex-prism-dock-host').evaluate((host,v)=>{
+    host.style.setProperty('--dock-right-offset',v);
+    window.dispatchEvent(new Event('resize'));
+  },value);
+  await inset('25%');await check(500,{inset:400});
+  await dockViewport(a,420);await check(500);
+  await dockViewport(a,600);await check(500,{inset:150});
+  await inset('calc(60px + 5%)');await check(500,{inset:90});
+  await dockArrow(a,'ArrowLeft');
+  await check(502,{fromA:[{dockWidth:502}],inset:90});
+  await inset('0px');
+  await dockViewport(a,1600);await check(502);
+});
+
+test('dock interaction: the release position wins when moving back without a final pointermove',async t=>{
+  const {a,check}=await dockPair(t);
+  const h=a.locator('.dock-resize-handle');
+  const {x}=await h.boundingBox();
+  await dockGrab(a,22);
+  await check(500,{preview:478,grabbing:true});
+  await h.evaluate((n,x)=>n.dispatchEvent(new PointerEvent('pointerup',{
+    pointerId:captures.at(-1),button:0,clientX:x+3,bubbles:true
+  })),x);
+  await a.mouse.up();
+  await check(500);
+});
+
+test('dock font: saving on blur keeps the next field, preset and tab click targets connected',async t=>{
+  const {a,check,disk}=await dockPair(t);
+  await a.locator('[data-tab=motion]').click();
+  const ui=a.locator('input[data-focus=uiFont]'),code=a.locator('input[data-focus=codeFont]');
+  await ui.fill('Interface Draft');
+  await code.click();
+  await check(500,{fromA:[{uiFont:'Interface Draft'}]});
+  assert.equal(await code.evaluate(n=>n.getRootNode().activeElement===n),true);
+  await code.fill('Code Draft');
+  await a.getByRole('button',{name:'Consolas',exact:true}).click();
+  await check(500,{fromA:[{codeFont:'Code Draft'},{codeFont:'Consolas'}]});
+  assert.equal(disk().codeFont,'Consolas');
+  assert.equal(await code.inputValue(),'Consolas');
+  assert.equal(await a.getByRole('button',{name:'Consolas',exact:true}).getAttribute('aria-pressed'),'true');
+  await ui.fill('New UI');
+  await a.locator('[data-tab=appearance]').click();
+  await check(500,{fromA:[{uiFont:'New UI'}]});
+  assert.equal(await a.locator('.prism-dock').getAttribute('data-active-tab'),'appearance');
+});
+
+test('dock font: a focused untouched font adopts a peer change on blur without writing back',async t=>{
+  const {a,broadcast,check,disk}=await dockPair(t);
+  await a.locator('[data-tab=motion]').click();
+  const input=a.locator('input[data-focus=codeFont]');
+  await input.focus();
+  await broadcast({codeFont:'Consolas'});
+  await check(500);
+  assert.equal(await input.evaluate(n=>n.getRootNode().activeElement===n),true);
+  await input.press('Tab');
+  await check(500);
+  assert.equal(disk().codeFont,'Consolas');
+  assert.equal(await input.inputValue(),'Consolas');
+});
+
+test('dock interaction: endpoints and the explicit System reset submit only changed preferences',async t=>{
+  const {a,check,broadcast}=await dockPair(t,{dockWidth:560});
+  await dockArrow(a,'ArrowLeft');
+  await dockGrab(a,-90);await a.mouse.up();
+  await check(560);
+  await dockGrab(a,300);await a.mouse.up();
+  await check(380,{fromA:[{dockWidth:380}]});
+  await dockArrow(a,'ArrowRight');await check(380);
+  await a.locator('[data-tab=system]').click();
+  await a.getByRole('button',{name:'380 px',exact:true}).click();
+  await check(424,{fromA:[{dockWidth:424}]});
+  await a.getByRole('button',{name:'424 px',exact:true}).click();
+  await check(424);
+  await broadcast({dockWidth:490});
+  assert.equal(await a.getByRole('button',{name:'490 px',exact:true}).count(),1);
+  await check(490);
 });
 
 test('typing, swapping send and opening the model picker do not restart the horizon or rescan the shell',async t=>{
