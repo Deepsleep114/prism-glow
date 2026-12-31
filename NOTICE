@@ -1,3 +1,8 @@
+Wallpaper Codex Engine 0.1.2 | Modification notice | 2027-01-01
+Modified by Deepsleep114 under GPL-3.0-only.
+Updated dock sizing, pointer and keyboard handling, accessibility, font
+editing during configuration sync, and browser regression coverage.
+
 Wallpaper Codex Engine development changes, 2026-12-31
 Modified by Deepsleep114 under GPL-3.0-only.
 Updated paused-video backdrops and ripple resizing. Made Smart power saving

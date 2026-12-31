@@ -1,6 +1,11 @@
 # Wallpaper Codex Engine
 
-## 开发中 / Unreleased
+## v0.1.2 · 2027-01-01
+
+- **面板宽度**　临时缩小窗口时保留偏好宽度，放大后自动恢复。改进方向键调整、拖动取消和多窗口同步。
+- **中文输入**　字体输入框在输入法选字时保留焦点。其他窗口调整面板宽度时，未提交的字体名和选区会保留。
+
+The dock remembers its preferred width when space is limited. Keyboard resizing, cancelled drags and multi-window updates now handle narrow windows more reliably. Font fields preserve in-progress input and selection when another window changes settings.
 
 - **智能节能**　首次使用和重置界面时默认关闭全部五项。升级保留用户选择，壁纸失焦暂停和最小化休眠仍可单独设置。
 - **宽屏壁纸**　放大窗口时用已解码的视频帧填充两侧，即使视频已暂停。退出宽屏或切换壁纸时取消待执行的绘制。

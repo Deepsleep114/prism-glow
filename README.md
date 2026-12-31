@@ -34,9 +34,9 @@ Install the **Codex desktop app for Windows** and [Node.js 22 or later](https://
 
 Run `.\Install.cmd --check` in PowerShell from the extracted folder to check the Windows app, Node.js, the interface build, bundled media, saved settings and launcher state without installing. Setup stops if another program owns a shortcut with the same name. If the launcher says Codex is already running, save your work, quit from the tray and reopen **Codex (Prism)**. The launcher leaves running sessions alone.
 
-Codex updates may change the layout. In the **development build**, choose **System → Compatibility → Check** to inspect the current window’s app frame, title bar and composer without reading chat content. If the page is not ready, open a chat and try again after it loads. The v0.1.1 installer predates this button.
+Codex updates may change the layout. In **v0.1.2 or later**, choose **System → Compatibility → Check** to inspect the current window’s app frame, title bar and composer without reading chat content. If the page is not ready, open a chat and try again after it loads.
 
-If the panel won't open, run `npm.cmd run probe` from the project folder. The development build reports each main and detached window in `windows`. `primaryOk` describes the preferred window, while `ok` requires every window to pass. A loading window leaves wallpaper playback in other windows alone.
+If the panel won't open, run `npm.cmd run probe` from the project folder. Version 0.1.2 reports each main and detached window in `windows`. `primaryOk` describes the preferred window, while `ok` requires every window to pass. A loading window leaves wallpaper playback in other windows alone.
 
 </details>
 
@@ -72,7 +72,7 @@ Try **Gallery → Aurora** and turn on **Pointer light**. Move your pointer acro
 
 ### Smart power saving
 
-In the development build, all five switches in **Motion → Smart power saving** start off on first use and after a settings reset. Upgrades keep your saved choices. To reduce power use, you can pause idle effects, lower video FPS while reading, pause the video while scrolling or typing, or pause effects on blur.
+In v0.1.2, all five switches in **Motion → Smart power saving** start off on first use and after a settings reset. Upgrades keep your saved choices. To reduce power use, you can pause idle effects, lower video FPS while reading, pause the video while scrolling or typing, or pause effects on blur.
 
 **Gallery → Pause video on blur** and **Free effects when hidden** are independent. To keep the wallpaper playing when a visible window loses focus, turn off both the Gallery blur setting and **Motion → Pause effects on blur**.
 
